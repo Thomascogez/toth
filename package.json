@@ -1,0 +1,36 @@
+{
+  "name": "toth",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#/*": "./src/*.ts",
+    "#test/*": "./test/*.ts"
+  },
+  "scripts": {
+    "dev:cloudflare": "alchemy dev --config alchemy-cloudflare.run.ts",
+    "deploy:cloudflare": "alchemy deploy --config alchemy-cloudflare.run.ts"
+  },
+  "dependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@effect/platform-bun": "^4.2.1",
+    "@effect/platform-node": "^4.2.1",
+    "alchemy": "2.0.0-beta.88",
+    "effect": "^4.2.1",
+    "postal-mime": "^4.2.1"
+  },
+  "devDependencies": {
+    "@alchemy.run/test": "2.0.0-beta.88",
+    "@cloudflare/oxlint-config": "^0.2.0",
+    "@effect/vitest": "~4.2.1",
+    "tsrs": "7.1.0-rc.1",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.26.0",
+      "onFail": "download"
+    }
+  }
+}
