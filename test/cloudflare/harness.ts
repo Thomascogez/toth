@@ -6,14 +6,14 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 
 import ApiWorker from "#/infra/cloudflare/worker";
 import type { Deliver, Deployment, Target } from "#test/support/deployment";
-import { mcpClient } from "#test/support/mcp";
+import { endpointAt, mcpClient } from "#test/support/mcp";
 import { envelopeOf, rfc822 } from "#test/support/mime";
 import { makeLocalAccess } from "./local-access";
 
 /**
  * The Worker and everything it binds, as `alchemy-cloudflare.run.ts` deploys
- * them, in local state. Email Routing is left out, so a test run never points
- * a real zone at a test Worker.
+ * them, in local state. The zone's email is left out, so a test run never
+ * touches a real zone.
  */
 const Stack = Alchemy.Stack(
   "Toth",
@@ -21,9 +21,15 @@ const Stack = Alchemy.Stack(
   ApiWorker.pipe(Effect.map((worker) => ({ url: worker.url }))),
 );
 
-/** The mail domain of the local Worker's inboxes, whatever the developer's `.env` names. */
-const mailDomain = ConfigProvider.layerAdd(
-  ConfigProvider.fromUnknown({ CLOUDFLARE_EMAIL_ZONE: "example.com" }),
+const mailDomain = "example.com";
+const sendingDomain = "mail.example.com";
+
+/** The local Worker's mail and sending domains, whatever the developer's `.env` names. */
+const domains = ConfigProvider.layerAdd(
+  ConfigProvider.fromUnknown({
+    CLOUDFLARE_EMAIL_ZONE: mailDomain,
+    CLOUDFLARE_EMAIL_SENDING_DOMAIN: sendingDomain,
+  }),
   { asPrimary: true },
 );
 
@@ -67,7 +73,7 @@ export const setupLocalWorker = (): Target => {
       const access = yield* makeLocalAccess;
       const { url } = yield* deploy(Stack).pipe(
         Effect.provide(access.config),
-        Effect.provide(mailDomain),
+        Effect.provide(domains),
       );
       return { url, access };
     }),
@@ -79,12 +85,14 @@ export const setupLocalWorker = (): Target => {
       return yield* Effect.die(new Error("The Worker has no URL"));
     }
     const http = yield* HttpClient.HttpClient;
-    const endpoint = new URL("/mcp", url);
+    const endpoint = endpointAt(url);
     const deployment: Deployment = {
       client: yield* mcpClient(endpoint, access.signedIn),
       endpoint,
       wrongToken: access.wrongToken,
       deliver: localDelivery(http, url),
+      mailDomain,
+      sendingDomain,
     };
     return deployment;
   });

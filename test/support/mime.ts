@@ -8,17 +8,21 @@ export interface Attachment {
 }
 
 export interface Message {
-  /** Header From, and the envelope sender unless `envelope` names another. */
-  readonly from: string;
+  /**
+   * Header From, and the envelope sender unless `envelope` names another.
+   * Null: the message has no From header.
+   */
+  readonly from: string | null;
   /** Header To, and the envelope recipient unless `envelope` names another. */
   readonly to: string;
+  readonly cc?: string;
+  readonly replyTo?: string;
   /** The SMTP envelope, where it differs from the headers, as for Bcc. */
   readonly envelope?: { readonly from?: string; readonly to?: string };
   /** Omitted: the message has no Subject header. */
   readonly subject?: string;
   /** The Message-ID header, as written: a fresh one when omitted. */
   readonly messageId?: string;
-  /** The In-Reply-To header, as written. */
   readonly inReplyTo?: string;
   /** The References header, as written: fold a long one with CRLF and a space. */
   readonly references?: string;
@@ -29,7 +33,7 @@ export interface Message {
 
 /** Who `message` travels from and to: what mail services route by. */
 export const envelopeOf = (message: Message) => ({
-  from: message.envelope?.from ?? message.from,
+  from: message.envelope?.from ?? message.from ?? "",
   to: message.envelope?.to ?? message.to,
 });
 
@@ -84,8 +88,10 @@ const bodyOf = (message: Message): Part => {
  */
 export const rfc822 = (message: Message): string =>
   [
-    `From: ${message.from}`,
+    ...(message.from === null ? [] : [`From: ${message.from}`]),
     `To: ${message.to}`,
+    ...(message.cc === undefined ? [] : [`Cc: ${message.cc}`]),
+    ...(message.replyTo === undefined ? [] : [`Reply-To: ${message.replyTo}`]),
     ...(message.subject === undefined ? [] : [`Subject: ${message.subject}`]),
     `Message-ID: ${message.messageId ?? `<${crypto.randomUUID()}@test.invalid>`}`,
     ...(message.inReplyTo === undefined ? [] : [`In-Reply-To: ${message.inReplyTo}`]),

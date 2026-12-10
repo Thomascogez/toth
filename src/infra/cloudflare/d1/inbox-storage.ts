@@ -2,6 +2,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare";
 import { RuntimeContext } from "alchemy/RuntimeContext";
 import { Effect, Layer } from "effect";
 
+import { insertInto } from "#/infra/cloudflare/sql";
 import { Inbox } from "#/models/inbox";
 import { InboxAlreadyExists, InboxNotFound, InboxStorage } from "#/services/inbox-storage";
 import { Database } from "./database";
@@ -25,7 +26,6 @@ const toInbox = (row: InboxRow): Inbox =>
     createdAt: new Date(row.created_at),
   });
 
-/** `InboxStorage` on D1. Binds the database to the Worker that builds it. */
 export const InboxStorageD1 = Layer.effect(
   InboxStorage,
   Effect.gen(function* () {
@@ -64,13 +64,16 @@ export const InboxStorageD1 = Layer.effect(
           ),
       create: (inbox) =>
         Effect.gen(function* () {
+          const { statement, values } = insertInto("inboxes", {
+            id: inbox.id,
+            domain: inbox.domain,
+            username: inbox.username,
+            name: inbox.name,
+            created_at: inbox.createdAt.toISOString(),
+          } satisfies InboxRow);
           const result = yield* db
-            .prepare(
-              `INSERT INTO inboxes (${columns})
-               VALUES (?, ?, ?, ?, ?)
-               ON CONFLICT (domain, username) DO NOTHING`,
-            )
-            .bind(inbox.id, inbox.domain, inbox.username, inbox.name, inbox.createdAt.toISOString())
+            .prepare(`${statement} ON CONFLICT (domain, username) DO NOTHING`)
+            .bind(...values)
             .run()
             .pipe(Effect.provide(RuntimeContext.phantom));
 

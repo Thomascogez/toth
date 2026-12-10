@@ -2,7 +2,6 @@ import { Effect } from "effect";
 import type { McpClient } from "effect/ai";
 
 import { InboxCreate, MessageList } from "#/mcp/tools";
-import type { AttachmentMeta } from "#/models/attachment";
 import type { Inbox } from "#/models/inbox";
 import type { Deliver } from "./deployment";
 import { call } from "./mcp";
@@ -25,9 +24,15 @@ export interface Mail extends Omit<Message, "from" | "to"> {
   readonly from?: string;
 }
 
+/** The newest 100 messages of `inbox`, a page's most: tests keep their inboxes smaller. */
+const newestOf = (client: McpClient.McpClient, inbox: Inbox) =>
+  call(client, MessageList, { inboxId: inbox.id, limit: 100 }).pipe(
+    Effect.map((page) => page.messages),
+  );
+
 /**
- * Delivers `mail` to `inbox` and returns its summary, which is the inbox's
- * newest message. Dies when the stack rejects the message.
+ * Delivers `mail` to `inbox` and returns the summary of the one message it
+ * added. Dies when the stack rejects the message or adds any other number.
  */
 export const receive = Effect.fn("receive")(function* (
   client: McpClient.McpClient,
@@ -35,6 +40,7 @@ export const receive = Effect.fn("receive")(function* (
   inbox: Inbox,
   mail: Mail,
 ) {
+  const listed = new Set((yield* newestOf(client, inbox)).map((message) => message.id));
   const delivery = yield* deliver({
     from: "sender@example.org",
     ...mail,
@@ -43,12 +49,12 @@ export const receive = Effect.fn("receive")(function* (
   if (!delivery.accepted) {
     return yield* Effect.die(new Error(`The stack rejected the message: ${delivery.reason}`));
   }
-  const page = yield* call(client, MessageList, { inboxId: inbox.id, limit: 1 });
-  const [newest] = page.messages;
-  if (newest === undefined) {
-    return yield* Effect.die(new Error("The delivered message is not listed"));
+  const added = (yield* newestOf(client, inbox)).filter((message) => !listed.has(message.id));
+  const [message, ...others] = added;
+  if (message === undefined || others.length > 0) {
+    return yield* Effect.die(new Error(`The delivery added ${added.length} messages`));
   }
-  return newest;
+  return message;
 });
 
 /**
@@ -59,9 +65,8 @@ export const threadsOf = Effect.fn("threadsOf")(function* (
   client: McpClient.McpClient,
   inbox: Inbox,
 ) {
-  const page = yield* call(client, MessageList, { inboxId: inbox.id, limit: 100 });
   const subjects = new Map<string, Array<string>>();
-  for (const message of page.messages) {
+  for (const message of yield* newestOf(client, inbox)) {
     const group = subjects.get(message.threadId) ?? [];
     group.push(message.subject);
     subjects.set(message.threadId, group);
@@ -69,17 +74,4 @@ export const threadsOf = Effect.fn("threadsOf")(function* (
   return [...subjects.values()]
     .map((group) => group.toSorted())
     .toSorted((first, second) => first.join().localeCompare(second.join()));
-});
-
-/** The one attachment of `message`. Dies unless it has exactly one. */
-export const onlyAttachment = Effect.fn("onlyAttachment")(function* (message: {
-  readonly attachments: ReadonlyArray<AttachmentMeta>;
-}) {
-  const [only, ...others] = message.attachments;
-  if (only === undefined || others.length > 0) {
-    return yield* Effect.die(
-      new Error(`Expected one attachment, found ${message.attachments.length}`),
-    );
-  }
-  return only;
 });

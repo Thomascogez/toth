@@ -2,7 +2,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Alchemy from "alchemy";
 import { Effect } from "effect";
 
-import { EmailRouting } from "#/infra/cloudflare/email/routing";
+import { EmailZone } from "#/infra/cloudflare/email/zone";
 import ApiWorker from "#/infra/cloudflare/worker";
 
 export default Alchemy.Stack(
@@ -14,7 +14,7 @@ export default Alchemy.Stack(
   Effect.gen(function* () {
     const worker = yield* ApiWorker;
 
-    yield* EmailRouting(worker.workerName);
+    yield* EmailZone(worker.workerName);
 
     return { url: worker.url };
   }),

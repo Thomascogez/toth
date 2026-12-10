@@ -3,10 +3,24 @@ import { Effect } from "effect";
 import { HttpClient } from "effect/http";
 
 import { AttachmentDownloadUrl } from "#/mcp/tools";
+import type { AttachmentMeta } from "#/models/attachment";
 import type { Target } from "#test/support/deployment";
-import { createInbox, onlyAttachment, receive } from "#test/support/fixtures";
+import { createInbox, receive } from "#test/support/fixtures";
 import { call, callFailure, callInvalid } from "#test/support/mcp";
 import { testRefusals } from "#test/support/refusals";
+
+/** The one attachment of `message`. Dies unless it has exactly one. */
+const onlyAttachment = Effect.fn("onlyAttachment")(function* (message: {
+  readonly attachments: ReadonlyArray<AttachmentMeta>;
+}) {
+  const [only, ...others] = message.attachments;
+  if (only === undefined || others.length > 0) {
+    return yield* Effect.die(
+      new Error(`Expected one attachment, found ${message.attachments.length}`),
+    );
+  }
+  return only;
+});
 
 export const attachmentDownloadUrl = ({ test, connect }: Target) =>
   describe("attachment_download_url", () => {
@@ -196,7 +210,7 @@ export const attachmentDownloadUrl = ({ test, connect }: Target) =>
           expiresIn: 604_801,
         });
 
-        expect(message).toMatch(/\bexpiresIn\b/u);
+        expect(message).toMatch(/\["expiresIn"\]/u);
       }),
     );
 

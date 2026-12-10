@@ -64,12 +64,15 @@ export const inboundMail = ({ test, connect }: Target) =>
 
         expect(delivery).toEqual({ accepted: true });
         expect(page.messages).toHaveLength(1);
-        expect(page.messages[0]).toMatchObject({ subject: "Blind copy", to: addressOf(inbox) });
+        expect(page.messages[0]).toMatchObject({
+          subject: "Blind copy",
+          to: [{ address: "someone-else@example.net", name: null }],
+        });
       }),
     );
 
     test(
-      "should keep the envelope sender as the message's sender",
+      "should take the sender from the From header, not the envelope",
       Effect.gen(function* () {
         const { client, deliver } = yield* connect;
         const inbox = yield* createInbox(client, "sender");
@@ -84,19 +87,107 @@ export const inboundMail = ({ test, connect }: Target) =>
         const page = yield* call(client, MessageList, { inboxId: inbox.id });
 
         expect(page.messages.map((message) => message.from)).toEqual([
-          "bounces@mailer.example.net",
+          { address: "alice@example.org", name: "Alice" },
         ]);
+      }),
+    );
+
+    test(
+      "should take the sender from the envelope when the message has no From header",
+      Effect.gen(function* () {
+        const { client, deliver } = yield* connect;
+        const inbox = yield* createInbox(client, "anonymous");
+
+        yield* deliver({
+          from: null,
+          to: addressOf(inbox),
+          envelope: { from: "bounces@mailer.example.net" },
+          subject: "Anonymous",
+          text: "Hello.",
+        });
+        const page = yield* call(client, MessageList, { inboxId: inbox.id });
+
+        expect(page.messages.map((message) => message.from)).toEqual([
+          { address: "bounces@mailer.example.net", name: null },
+        ]);
+      }),
+    );
+
+    test(
+      "should keep the To, Cc and Reply-To addresses",
+      Effect.gen(function* () {
+        const { client, deliver } = yield* connect;
+        const inbox = yield* createInbox(client, "headers");
+
+        yield* deliver({
+          from: "alice@example.org",
+          to: `Bob <bob@example.org>, <${addressOf(inbox)}>`,
+          envelope: { to: addressOf(inbox) },
+          cc: "carol@example.org",
+          replyTo: "Team <team@example.org>",
+          subject: "Plan",
+          text: "Hello.",
+        });
+        const page = yield* call(client, MessageList, { inboxId: inbox.id });
+
+        expect(page.messages[0]).toMatchObject({
+          to: [
+            { address: "bob@example.org", name: "Bob" },
+            { address: addressOf(inbox), name: null },
+          ],
+          cc: [{ address: "carol@example.org", name: null }],
+          replyTo: [{ address: "team@example.org", name: "Team" }],
+        });
+      }),
+    );
+
+    test(
+      "should flatten an address group in Cc",
+      Effect.gen(function* () {
+        const { client, deliver } = yield* connect;
+        const inbox = yield* createInbox(client, "group");
+
+        const message = yield* receive(client, deliver, inbox, {
+          cc: "Team: a@example.org, b@example.org;",
+          subject: "Group",
+          text: "Hello.",
+        });
+
+        expect(message.cc).toEqual([
+          { address: "a@example.org", name: null },
+          { address: "b@example.org", name: null },
+        ]);
+      }),
+    );
+
+    test(
+      "should mark received mail as received, with its Message-ID",
+      Effect.gen(function* () {
+        const { client, deliver } = yield* connect;
+        const inbox = yield* createInbox(client, "received");
+
+        const message = yield* receive(client, deliver, inbox, {
+          messageId: "<hello@test.invalid>",
+          subject: "Hello",
+          text: "Hello.",
+        });
+
+        expect(message).toMatchObject({
+          direction: "received",
+          internetMessageId: "hello@test.invalid",
+          replyTo: [],
+        });
       }),
     );
 
     test(
       "should bounce mail to an address no inbox can have",
       Effect.gen(function* () {
-        const { deliver } = yield* connect;
+        const { deliver, mailDomain } = yield* connect;
 
         const delivery = yield* deliver({
           from: "sender@example.org",
-          to: "@example.com",
+          to: `@${mailDomain}`,
           subject: "Nobody",
           text: "Hello?",
         });
@@ -108,8 +199,8 @@ export const inboundMail = ({ test, connect }: Target) =>
     test(
       "should bounce mail to an address with no inbox, with the reason",
       Effect.gen(function* () {
-        const { deliver } = yield* connect;
-        const address = `${freshUsername("nobody")}@example.com`;
+        const { deliver, mailDomain } = yield* connect;
+        const address = `${freshUsername("nobody")}@${mailDomain}`;
 
         const delivery = yield* deliver({
           from: "sender@example.org",
@@ -272,11 +363,11 @@ export const inboundMail = ({ test, connect }: Target) =>
           inReplyTo: "<plan@test.invalid>",
         });
 
-        expect(reply.threadId).toEqual(expect.any(String));
         expect(reply.threadId).not.toBe(original.threadId);
       }),
     );
 
+    // Cloudflare caps a query's bound parameters at 100.
     test(
       "should thread a reply whose References names 150 messages",
       Effect.gen(function* () {

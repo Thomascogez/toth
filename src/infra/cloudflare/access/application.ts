@@ -2,7 +2,6 @@ import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Namespace from "alchemy/Namespace";
 import { Config, Effect, Schema } from "effect";
 
-/** A comma-separated config list, without blanks. */
 const list = (key: string) =>
   Config.Array(Schema.String, key).pipe(
     Config.map((entries) => entries.map((entry) => entry.trim()).filter((entry) => entry !== "")),

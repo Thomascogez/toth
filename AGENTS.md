@@ -44,10 +44,14 @@ guide doesn't cover, search through the source code in `node_modules/effect/src`
 
 Ports and adapters. `src/services/` declares each port as a `Context.Service`
 with its tagged errors; `src/infra/<platform>/` implements them. MCP tools
-(`src/mcp/`) and inbound mail handling (`src/ingest/`) depend on services only,
-so every platform shares them. They decide what gets stored (ids, received
-time, snippet, page size, attachment keys) and adapters only store it, so
-platforms cannot disagree on those rules. The MCP server (`src/mcp/server.ts`)
+(`src/mcp/`: what agents see in `tools.ts`, what runs in `handlers.ts`),
+inbound mail handling (`src/ingest/`) and sending (`src/outbound/`, the
+`Outbox` service) depend on services only, so every platform shares them. They decide what gets stored and
+sent (ids, received time, snippet, page size, attachment keys, recipients and
+reply headers) and adapters only store or send it, so platforms cannot
+disagree on those rules. Name no field of a tool's failure `message`:
+Effect's MCP server would send agents that text alone, without the failure's
+tag and other fields. The MCP server (`src/mcp/server.ts`)
 answers 401 to any request its platform's `Authentication` does not admit,
 before any MCP handling, and logs the reason the adapter gave.
 
@@ -62,6 +66,8 @@ In `src/infra/cloudflare/`:
   effect returns, and with it anything an adapter holds for later requests.
 - Name an adapter `<Service><Backend>` (`InboxStorageD1`), in a file named
   after its service.
+- `email/domains.ts` reads each email setting once, for the Worker and the
+  stack alike; `email/zone.ts` sets up the zone's email on deploy.
 - A resource's logical id names its stored data: changing it deletes and
   recreates the resource. Rename only through Alchemy's `renamedFrom`.
 
@@ -75,8 +81,14 @@ Name every test case `should …`.
 `test/suites/` holds one file per MCP tool, plus `inbound-mail.ts`, each a
 `describe` named after what it covers and listed in `all.ts`. Suites only see
 a `Target` (`test/support/deployment.ts`): a way to declare a case, and a
-`Deployment` to connect to, which is an MCP client and a way to deliver mail.
-Each provider has one test file that runs every suite against its harness.
+`Deployment` to connect to, which is an MCP client, a way to deliver mail and
+the domains it receives at and sends from. Each provider has one test file
+that runs every suite against its harness. Rules no tool shows, such as the
+headers a reply carries, have unit tests next to the folder they test
+(`test/ingest/`, `test/outbound/`, `test/cloudflare/`). What no deployment can
+make happen, such as the mail service refusing a message, is tested against
+the MCP server in process (`test/mcp/`), on the in-memory services of
+`test/support/fakes.ts`, which the outbox's tests use too.
 Every tool's suite opens with `testRefusals` (`test/support/refusals.ts`): the
 tool's call without a token, and with a token the stack never issued.
 
@@ -86,6 +98,10 @@ state, and delivers mail through the runtime's `/cdn-cgi/local/email` route.
 Locally there is no Access application: `test/cloudflare/local-access.ts`
 stands in for it with a fresh key pair, which the Worker trusts through
 `CLOUDFLARE_ACCESS_LOCAL_KEYS` and which signs the tokens the tests' clients
-send. Inboxes take their domain from `CLOUDFLARE_EMAIL_ZONE`, which the harness
-sets to `example.com` whatever the developer's `.env` names. Local storage
-outlives a run, so each test creates its own inbox under a fresh address.
+send. Inboxes take their domain from `CLOUDFLARE_EMAIL_ZONE` and send from
+`CLOUDFLARE_EMAIL_SENDING_DOMAIN`, which the harness sets to `example.com` and
+`mail.example.com` whatever the developer's `.env` names. Mail the Worker sends
+never leaves the machine: the local runtime keeps it, without its headers, so
+how messages map onto Cloudflare's send call is unit-tested
+(`test/cloudflare/mail-sender.test.ts`). Local storage outlives a run, so each
+test creates its own inbox under a fresh address.

@@ -25,6 +25,10 @@ export interface Deployment {
   /** Headers carrying a token the stack never issued, sent the way its clients send theirs. */
   readonly wrongToken: Readonly<Record<string, string>>;
   readonly deliver: Deliver;
+  /** The domain inboxes receive mail at. */
+  readonly mailDomain: string;
+  /** The domain inboxes send from. */
+  readonly sendingDomain: string;
 }
 
 /**

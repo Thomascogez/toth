@@ -1,12 +1,14 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import type { SqlStorageValue } from "@alchemy.run/cloudflare";
 import { RuntimeContext } from "alchemy/RuntimeContext";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
+import { insertInto } from "#/infra/cloudflare/sql";
 import type { AttachmentMeta, StoredAttachment } from "#/models/attachment";
+import { MailAddress } from "#/models/mail";
 import type { Mail, MailSummary } from "#/models/mail";
 import type { ThreadSummary } from "#/models/thread";
-import type { MessageLinks, PageQuery, ThreadPageQuery } from "#/services/message-storage";
+import type { PageQuery, ThreadPageQuery } from "#/services/message-storage";
 
 /**
  * A model's fields as plain data, the only form RPC carries, without the
@@ -17,12 +19,16 @@ type Stored<Model> = Omit<{ readonly [Field in keyof Model]: Model[Field] }, "in
 type SummaryRow = {
   id: string;
   thread_id: string;
+  direction: MailSummary["direction"];
   sender: string;
-  recipient: string;
+  to_addresses: string;
+  cc_addresses: string;
+  reply_to_addresses: string;
   subject: string;
   snippet: string;
   received_at: string;
   read: number;
+  internet_message_id: string | null;
 };
 
 type MessageRow = SummaryRow & {
@@ -48,14 +54,14 @@ type AttachmentRow = {
   key: string;
 };
 
-const SUMMARY_COLUMNS = "id, thread_id, sender, recipient, subject, snippet, received_at, read";
+const SUMMARY_COLUMNS = `id, thread_id, direction, sender, to_addresses, cc_addresses,
+  reply_to_addresses, subject, snippet, received_at, read, internet_message_id`;
 const MESSAGE_COLUMNS = `${SUMMARY_COLUMNS}, text, html`;
 
 /**
- * The threads of the messages `append`'s links connect a new message to,
- * the one whose oldest message is oldest first. Bound to the references as
- * one JSON array, then the Message-ID twice. A null Message-ID matches
- * nothing.
+ * The threads of the messages a new message is linked to, the one whose
+ * oldest message is oldest first. Bound to its references as one JSON array,
+ * then its Message-ID twice. A null Message-ID matches nothing.
  */
 const LINKED_THREADS = `
   WITH linked (thread_id) AS (
@@ -74,18 +80,28 @@ const LINKED_THREADS = `
   ORDER BY MIN(received_at), thread_id`;
 const ATTACHMENT_COLUMNS = "id, message_id, filename, mime_type, size, key";
 
+/** A JSON address column, as RPC carries it. */
+const parseAddress = Schema.decodeSync(Schema.fromJsonString(Schema.toEncoded(MailAddress)));
+const parseAddresses = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Array(Schema.toEncoded(MailAddress))),
+);
+
 const toSummary = (
   row: SummaryRow,
   attachments: ReadonlyArray<Stored<AttachmentMeta>>,
 ): Stored<MailSummary> => ({
   id: row.id,
   threadId: row.thread_id,
-  from: row.sender,
-  to: row.recipient,
+  direction: row.direction,
+  from: parseAddress(row.sender),
+  to: parseAddresses(row.to_addresses),
+  cc: parseAddresses(row.cc_addresses),
+  replyTo: parseAddresses(row.reply_to_addresses),
   subject: row.subject,
   snippet: row.snippet,
   receivedAt: new Date(row.received_at),
   read: row.read !== 0,
+  internetMessageId: row.internet_message_id,
   attachments,
 });
 
@@ -148,6 +164,11 @@ export default class InboxDo extends Cloudflare.DurableObject<InboxDo>()(
         Effect.provide(RuntimeContext.phantom),
       );
 
+    const insert = (table: string, row: Readonly<Record<string, SqlStorageValue>>) => {
+      const { statement, values } = insertInto(table, row);
+      return query(statement, ...values);
+    };
+
     const findMessage = (messageId: string) =>
       query<MessageRow>(`SELECT ${MESSAGE_COLUMNS} FROM messages WHERE id = ?`, messageId).pipe(
         Effect.map(([row]) => row),
@@ -155,8 +176,8 @@ export default class InboxDo extends Cloudflare.DurableObject<InboxDo>()(
 
     /**
      * The attachments of each of `messageIds`, by file name, in one query. The
-     * ids travel as one JSON parameter: Cloudflare caps bound parameters per
-     * query at 100, and a page can hold 100 messages.
+     * ids travel as one JSON parameter, however many there are: Cloudflare
+     * caps bound parameters per query at 100.
      */
     const attachmentsOf = (messageIds: ReadonlyArray<string>) =>
       query<AttachmentRow>(
@@ -183,17 +204,17 @@ export default class InboxDo extends Cloudflare.DurableObject<InboxDo>()(
         append: (
           mail: Stored<Mail>,
           attachments: ReadonlyArray<Stored<StoredAttachment>>,
-          links: MessageLinks,
+          references: ReadonlyArray<string>,
         ) =>
           state.storage
             .transaction(
               Effect.gen(function* () {
-                const references = JSON.stringify(links.references);
+                const referenced = JSON.stringify(references);
                 const [kept, ...merged] = yield* query<{ thread_id: string }>(
                   LINKED_THREADS,
-                  references,
-                  links.messageId,
-                  links.messageId,
+                  referenced,
+                  mail.internetMessageId,
+                  mail.internetMessageId,
                 );
                 const threadId = kept?.thread_id ?? mail.threadId;
                 if (merged.length > 0) {
@@ -204,41 +225,42 @@ export default class InboxDo extends Cloudflare.DurableObject<InboxDo>()(
                     JSON.stringify(merged.map((row) => row.thread_id)),
                   );
                 }
+                yield* insert("messages", {
+                  id: mail.id,
+                  thread_id: threadId,
+                  direction: mail.direction,
+                  sender: JSON.stringify(mail.from),
+                  to_addresses: JSON.stringify(mail.to),
+                  cc_addresses: JSON.stringify(mail.cc),
+                  reply_to_addresses: JSON.stringify(mail.replyTo),
+                  subject: mail.subject,
+                  snippet: mail.snippet,
+                  received_at: mail.receivedAt.toISOString(),
+                  read: mail.read ? 1 : 0,
+                  internet_message_id: mail.internetMessageId,
+                  text: mail.text,
+                  html: mail.html,
+                } satisfies MessageRow);
                 yield* query(
-                  `INSERT INTO messages (${MESSAGE_COLUMNS}, internet_message_id)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                  `INSERT INTO message_references (message_id, referenced, position)
+                   SELECT ?, value, key FROM json_each(?)`,
                   mail.id,
-                  threadId,
-                  mail.from,
-                  mail.to,
-                  mail.subject,
-                  mail.snippet,
-                  mail.receivedAt.toISOString(),
-                  mail.read ? 1 : 0,
-                  mail.text,
-                  mail.html,
-                  links.messageId,
-                );
-                yield* query(
-                  `INSERT INTO message_references (message_id, referenced)
-                   SELECT ?, value FROM json_each(?)`,
-                  mail.id,
-                  references,
+                  referenced,
                 );
                 yield* Effect.forEach(
                   attachments,
                   (attachment) =>
-                    query(
-                      `INSERT INTO attachments (${ATTACHMENT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?)`,
-                      attachment.id,
-                      mail.id,
-                      attachment.filename,
-                      attachment.mimeType,
-                      attachment.size,
-                      attachment.key,
-                    ),
+                    insert("attachments", {
+                      id: attachment.id,
+                      message_id: mail.id,
+                      filename: attachment.filename,
+                      mime_type: attachment.mimeType,
+                      size: attachment.size,
+                      key: attachment.key,
+                    } satisfies AttachmentRow),
                   { discard: true },
                 );
+                return threadId;
               }),
             )
             .pipe(Effect.provide(RuntimeContext.phantom), Effect.orDie),
@@ -297,7 +319,6 @@ export default class InboxDo extends Cloudflare.DurableObject<InboxDo>()(
               filters.push("(last_message_at, thread_id) < (?, ?)");
               bindings.push(page.after.lastMessageAt.toISOString(), page.after.threadId);
             }
-            // A thread's subject is its oldest message's, its snippet its newest's.
             const rowsPlusOne = yield* query<ThreadRow>(
               `SELECT
                  thread_id,
@@ -354,6 +375,11 @@ export default class InboxDo extends Cloudflare.DurableObject<InboxDo>()(
             const attachmentsFor = yield* attachmentsOf([row.id]);
             return toSummary(row, attachmentsFor(row.id));
           }),
+        references: (messageId: string) =>
+          query<{ referenced: string }>(
+            `SELECT referenced FROM message_references WHERE message_id = ? ORDER BY position`,
+            messageId,
+          ).pipe(Effect.map((rows) => rows.map((row) => row.referenced))),
         getAttachment: (messageId: string, attachmentId: string) =>
           query<AttachmentRow>(
             `SELECT ${ATTACHMENT_COLUMNS} FROM attachments WHERE message_id = ? AND id = ?`,

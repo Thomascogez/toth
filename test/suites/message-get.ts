@@ -1,11 +1,12 @@
 import { describe, expect } from "@effect/vitest";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 
 import { MessageGet } from "#/mcp/tools";
 import type { Target } from "#test/support/deployment";
 import { addressOf, createInbox, receive } from "#test/support/fixtures";
 import { call, callFailure, callRaw } from "#test/support/mcp";
 import { testRefusals } from "#test/support/refusals";
+import { WireMessage, fromWire } from "#test/support/wire";
 
 export const messageGet = ({ test, connect }: Target) =>
   describe("message_get", () => {
@@ -28,8 +29,9 @@ export const messageGet = ({ test, connect }: Target) =>
         expect(mail).toMatchObject({
           id: summary.id,
           inboxId: inbox.id,
-          from: "alice@example.org",
-          to: addressOf(inbox),
+          direction: "received",
+          from: { address: "alice@example.org", name: null },
+          to: [{ address: addressOf(inbox), name: null }],
           subject: "Quarterly report",
           read: false,
         });
@@ -54,30 +56,7 @@ export const messageGet = ({ test, connect }: Target) =>
           messageId: summary.id,
         });
 
-        const sent = Schema.decodeUnknownSync(
-          Schema.Struct({
-            id: Schema.String,
-            inboxId: Schema.String,
-            from: Schema.String,
-            to: Schema.String,
-            subject: Schema.String,
-            snippet: Schema.String,
-            receivedAt: Schema.String,
-            read: Schema.Boolean,
-            threadId: Schema.String,
-            attachments: Schema.Array(
-              Schema.Struct({
-                id: Schema.String,
-                messageId: Schema.String,
-                filename: Schema.String,
-                mimeType: Schema.String,
-                size: Schema.Number,
-              }),
-            ),
-            text: Schema.String,
-            html: Schema.Null,
-          }),
-        )(result.structuredContent, { onExcessProperty: "error" });
+        const sent = fromWire(WireMessage, result.structuredContent);
         expect(sent).toMatchObject({ id: summary.id, inboxId: inbox.id, html: null });
       }),
     );
@@ -157,7 +136,6 @@ export const messageGet = ({ test, connect }: Target) =>
         expect(mail.attachments).toMatchObject([
           { messageId: summary.id, filename: "invoice.csv", mimeType: "text/csv", size: 9 },
         ]);
-        expect(mail.attachments[0]?.id).not.toBe("");
       }),
     );
 

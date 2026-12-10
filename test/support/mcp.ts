@@ -1,10 +1,14 @@
 import { Effect, Predicate, Schema } from "effect";
 import { McpClient, McpProtocol } from "effect/ai";
 import type { McpSchema } from "effect/ai";
-import { HttpClient, HttpClientRequest } from "effect/http";
 
-const protocol = McpProtocol.v2026_07_28;
-const clientInfo = { name: "toth-test", version: "0.0.0" };
+import { mcpPath } from "#/mcp/server";
+
+export const protocol = McpProtocol.v2026_07_28;
+export const clientInfo = { name: "toth-test", version: "0.0.0" };
+
+/** The MCP endpoint of the stack at `base`. */
+export const endpointAt = (base: string | URL) => new URL(mcpPath, base);
 
 /** An MCP client for the endpoint at `url`, sending `headers` with every request, as an agent would. */
 export const mcpClient = (url: URL, headers: Readonly<Record<string, string>>) =>
@@ -12,50 +16,7 @@ export const mcpClient = (url: URL, headers: Readonly<Record<string, string>>) =
     Effect.provideServiceEffect(McpClient.Transport, McpClient.http({ url, protocol, headers })),
   );
 
-/** Tool arguments as the MCP schema types them. */
 export type Arguments = NonNullable<(typeof McpSchema.CallTool.payloadSchema.Type)["arguments"]>;
-
-/**
- * Sends one `tools/call` for `toolName` to the endpoint at `url` as a single
- * HTTP request, without an MCP client's opening discovery, and answers the
- * response status.
- */
-export const toolCallStatus = (
-  url: URL,
-  headers: Readonly<Record<string, string>>,
-  toolName: string,
-  args: Arguments,
-) =>
-  HttpClient.HttpClient.pipe(
-    Effect.flatMap((http) =>
-      http.execute(
-        HttpClientRequest.post(url).pipe(
-          HttpClientRequest.setHeaders({
-            ...headers,
-            accept: "application/json, text/event-stream",
-            "mcp-protocol-version": protocol.protocolVersion,
-            "mcp-method": "tools/call",
-            "mcp-name": toolName,
-          }),
-          HttpClientRequest.bodyJsonUnsafe({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "tools/call",
-            params: {
-              name: toolName,
-              arguments: args,
-              _meta: {
-                "io.modelcontextprotocol/protocolVersion": protocol.protocolVersion,
-                "io.modelcontextprotocol/clientInfo": clientInfo,
-                "io.modelcontextprotocol/clientCapabilities": {},
-              },
-            },
-          }),
-        ),
-      ),
-    ),
-    Effect.map((response) => response.status),
-  );
 
 /** The parts of a `Tool` a test needs to call it and read its result. */
 interface ToolSpec<Parameters extends Schema.Top, Success extends Schema.Top> {

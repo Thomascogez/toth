@@ -33,7 +33,6 @@ export const ThreadCursor = Schema.StringFromBase64Url.pipe(
   Schema.decodeTo(Schema.fromJsonString(ThreadPosition)),
 );
 
-/** The cursor agents pass back to continue after `position`. */
 export const threadCursor = (position: ThreadPosition): string =>
   Schema.encodeSync(ThreadCursor)(position);
 

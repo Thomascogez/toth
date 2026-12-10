@@ -1,18 +1,29 @@
-import { Effect, Schema } from "effect";
+import { Effect, Schema, SchemaTransformation } from "effect";
 import { Tool, Toolkit } from "effect/ai";
 
 import { Inbox, Username } from "#/models/inbox";
 import { Mail, MailPage, MailSummary } from "#/models/mail";
-import { ThreadCursor, ThreadPage, threadCursor } from "#/models/thread";
-import { AttachmentStorage } from "#/services/attachment-storage";
-import { InboxAlreadyExists, InboxNotFound, InboxStorage } from "#/services/inbox-storage";
-import { MailDomain } from "#/services/mail-domain";
-import {
-  AttachmentNotFound,
-  MessageNotFound,
-  MessageStorage,
-  ThreadNotFound,
-} from "#/services/message-storage";
+import { ThreadCursor, ThreadPage } from "#/models/thread";
+import { MailNotStored, NoReplyAddress } from "#/outbound/outbox";
+import { InboxAlreadyExists, InboxNotFound } from "#/services/inbox-storage";
+import { MailSendFailed } from "#/services/mail-sender";
+import { AttachmentNotFound, MessageNotFound, ThreadNotFound } from "#/services/message-storage";
+
+const defaultPageSize = 20;
+const maxPageSize = 100;
+
+const PageSize = Schema.Int.annotate({
+  description: `Items per page: ${defaultPageSize} when omitted. A number outside 1 to ${maxPageSize} counts as the nearer bound.`,
+}).pipe(
+  Schema.decodeTo(
+    Schema.Int,
+    SchemaTransformation.transform({
+      decode: (limit) => Math.min(Math.max(limit, 1), maxPageSize),
+      encode: (limit) => limit,
+    }),
+  ),
+  Schema.withDecodingDefaultKey(Effect.succeed(defaultPageSize)),
+);
 
 export const InboxCreate = Tool.make("inbox_create", {
   description: "Create an inbox that receives mail at username@ the deployment's mail domain.",
@@ -34,9 +45,9 @@ export const ThreadList = Tool.make("thread_list", {
     "List one inbox's threads, latest activity first: each with its subject, the snippet of its newest message, and its message and unread counts.",
   parameters: Schema.Struct({
     inboxId: Schema.String,
-    limit: Schema.optional(Schema.Int),
+    limit: PageSize,
     cursor: Schema.optional(ThreadCursor),
-    unreadOnly: Schema.optional(Schema.Boolean),
+    unreadOnly: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   }),
   success: ThreadPage,
   failure: InboxNotFound,
@@ -44,12 +55,12 @@ export const ThreadList = Tool.make("thread_list", {
 
 export const MessageList = Tool.make("message_list", {
   description:
-    "List the messages received by one inbox, newest first, each with its attachments' names, types and sizes.",
+    "List one inbox's messages, received and sent, newest first, each with its attachments' names, types and sizes.",
   parameters: Schema.Struct({
     inboxId: Schema.String,
-    limit: Schema.optional(Schema.Int),
+    limit: PageSize,
     cursor: Schema.optional(Schema.String),
-    unreadOnly: Schema.optional(Schema.Boolean),
+    unreadOnly: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
     threadId: Schema.optional(Schema.String).annotate({
       description: "Only this thread's messages, as thread_list names it.",
     }),
@@ -80,7 +91,60 @@ export const MessageSetRead = Tool.make("message_set_read", {
   failure: Schema.Union([InboxNotFound, MessageNotFound]),
 });
 
-/** How long a download URL lives when the agent does not say. */
+const EmailAddress = Schema.String.check(
+  Schema.isPattern(/^[^\s@<>]+@[^\s@<>]+$/u, {
+    message: "Expected an email address, like name@example.com",
+  }),
+);
+
+const Recipients = Schema.Array(EmailAddress).pipe(
+  Schema.withDecodingDefaultKey(Effect.succeed([])),
+);
+
+const Body = Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null)));
+
+const hasBody = Schema.makeFilter<{ readonly text: string | null; readonly html: string | null }>(
+  (message) => message.text !== null || message.html !== null || "Expected text, html or both",
+);
+
+const sentNotStored =
+  "MailNotStored means it was sent but is not in the inbox: do not send it again.";
+
+export const MessageSend = Tool.make("message_send", {
+  description: `Send a new message from an inbox, starting a thread there. It goes from the inbox's username on the sending domain, and replies come back to the inbox, in that thread. Give text, html or both. ${sentNotStored}`,
+  parameters: Schema.Struct({
+    inboxId: Schema.String,
+    to: Schema.NonEmptyArray(EmailAddress),
+    cc: Recipients,
+    bcc: Recipients,
+    subject: Schema.String,
+    text: Body,
+    html: Body,
+  }).check(hasBody),
+  success: Mail,
+  failure: Schema.Union([InboxNotFound, MailSendFailed, MailNotStored]),
+});
+
+export const MessageReply = Tool.make("message_reply", {
+  description: `Reply to one of an inbox's messages, in its thread: to its Reply-To addresses, else its sender, or, for a message the inbox sent, to its recipients again. The subject is the message's, with Re:. Give text, html or both. ${sentNotStored}`,
+  parameters: Schema.Struct({
+    inboxId: Schema.String,
+    messageId: Schema.String,
+    cc: Recipients,
+    bcc: Recipients,
+    text: Body,
+    html: Body,
+  }).check(hasBody),
+  success: Mail,
+  failure: Schema.Union([
+    InboxNotFound,
+    MessageNotFound,
+    NoReplyAddress,
+    MailSendFailed,
+    MailNotStored,
+  ]),
+});
+
 const defaultExpiresIn = 900;
 /** The longest R2 and S3 presigned URLs live: 7 days. */
 const maxExpiresIn = 604_800;
@@ -91,11 +155,11 @@ export const AttachmentDownloadUrl = Tool.make("attachment_download_url", {
     inboxId: Schema.String,
     messageId: Schema.String,
     attachmentId: Schema.String,
-    expiresIn: Schema.optional(
-      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxExpiresIn })).annotate({
+    expiresIn: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxExpiresIn }))
+      .annotate({
         description: `Seconds the URL stays valid: ${defaultExpiresIn} when omitted, at most ${maxExpiresIn}.`,
-      }),
-    ),
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultExpiresIn))),
   }),
   success: Schema.Struct({ url: Schema.String }),
   failure: Schema.Union([InboxNotFound, AttachmentNotFound]),
@@ -108,61 +172,7 @@ export const TothToolkit = Toolkit.make(
   MessageList,
   MessageGet,
   MessageSetRead,
+  MessageSend,
+  MessageReply,
   AttachmentDownloadUrl,
 );
-
-/** Messages or threads per page: 20 unless asked, never fewer than 1 or more than 100. */
-const pageSize = (limit: number | undefined) =>
-  limit === undefined ? 20 : Math.min(Math.max(limit, 1), 100);
-
-export const TothHandlers = Effect.gen(function* () {
-  const inboxes = yield* InboxStorage;
-  const messages = yield* MessageStorage;
-  const files = yield* AttachmentStorage;
-  const { domain } = yield* MailDomain;
-
-  /** Runs `use` once `inboxId` is known to name an inbox, so no other id reaches message storage. */
-  const inInbox = <A, E>(inboxId: string, use: () => Effect.Effect<A, E>) =>
-    inboxes.get(inboxId).pipe(Effect.andThen(use));
-
-  return TothToolkit.of({
-    inbox_create: (input) => {
-      const inbox = new Inbox({ ...input, domain, id: crypto.randomUUID(), createdAt: new Date() });
-      return inboxes.create(inbox).pipe(Effect.as(inbox));
-    },
-    inbox_list: () => inboxes.list(),
-    thread_list: ({ inboxId, limit, cursor, unreadOnly }) =>
-      inInbox(inboxId, () =>
-        messages.listThreads(inboxId, {
-          limit: pageSize(limit),
-          after: cursor,
-          unreadOnly: unreadOnly === true,
-        }),
-      ).pipe(
-        Effect.map(
-          ({ threads, next }) =>
-            new ThreadPage({ threads, nextCursor: next === null ? null : threadCursor(next) }),
-        ),
-      ),
-    message_list: ({ inboxId, limit, cursor, unreadOnly, threadId }) =>
-      inInbox(inboxId, () =>
-        messages.list(inboxId, {
-          limit: pageSize(limit),
-          cursor,
-          unreadOnly: unreadOnly === true,
-          threadId,
-        }),
-      ),
-    message_get: ({ inboxId, messageId }) =>
-      inInbox(inboxId, () => messages.get(inboxId, messageId)),
-    message_set_read: ({ inboxId, messageId, read }) =>
-      inInbox(inboxId, () => messages.setRead(inboxId, messageId, read)),
-    attachment_download_url: ({ inboxId, messageId, attachmentId, expiresIn }) =>
-      inInbox(inboxId, () => messages.getAttachment(inboxId, messageId, attachmentId)).pipe(
-        Effect.flatMap((attachment) =>
-          files.downloadUrl(attachment, expiresIn ?? defaultExpiresIn),
-        ),
-        Effect.map((url) => ({ url })),
-      ),
-  });
-});

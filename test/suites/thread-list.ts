@@ -6,6 +6,7 @@ import type { Target } from "#test/support/deployment";
 import { createInbox, receive } from "#test/support/fixtures";
 import { call, callFailure, callInvalid, callRaw } from "#test/support/mcp";
 import { testRefusals } from "#test/support/refusals";
+import { WireThread, fromWire } from "#test/support/wire";
 
 export const threadList = ({ test, connect }: Target) =>
   describe("thread_list", () => {
@@ -95,27 +96,28 @@ export const threadList = ({ test, connect }: Target) =>
         const { client, deliver } = yield* connect;
         const inbox = yield* createInbox(client, "busy");
         yield* receive(client, deliver, inbox, { subject: "Alpha", text: "1" });
-        yield* receive(client, deliver, inbox, { subject: "Beta", text: "2" });
         yield* receive(client, deliver, inbox, {
-          subject: "Gamma",
-          text: "3",
-          messageId: "<c@test.invalid>",
+          subject: "Beta",
+          text: "2",
+          messageId: "<b@test.invalid>",
         });
-        const firstPage = yield* call(client, ThreadList, { inboxId: inbox.id, limit: 1 });
+        yield* receive(client, deliver, inbox, { subject: "Gamma", text: "3" });
+        const firstPage = yield* call(client, ThreadList, { inboxId: inbox.id, limit: 2 });
+        expect(firstPage.nextCursor).not.toBeNull();
 
         yield* receive(client, deliver, inbox, {
-          subject: "Re: Gamma",
+          subject: "Re: Beta",
           text: "4",
-          inReplyTo: "<c@test.invalid>",
+          inReplyTo: "<b@test.invalid>",
         });
         const secondPage = yield* call(client, ThreadList, {
           inboxId: inbox.id,
-          limit: 1,
+          limit: 2,
           cursor: firstPage.nextCursor ?? undefined,
         });
 
-        expect(firstPage.threads.map((thread) => thread.subject)).toEqual(["Gamma"]);
-        expect(secondPage.threads.map((thread) => thread.subject)).toEqual(["Beta"]);
+        expect(firstPage.threads.map((thread) => thread.subject)).toEqual(["Gamma", "Beta"]);
+        expect(secondPage.threads.map((thread) => thread.subject)).toEqual(["Alpha"]);
       }),
     );
 
@@ -136,6 +138,7 @@ export const threadList = ({ test, connect }: Target) =>
           messageId: "<c@test.invalid>",
         });
         const firstPage = yield* call(client, ThreadList, { inboxId: inbox.id, limit: 1 });
+        expect(firstPage.nextCursor).not.toBeNull();
 
         yield* receive(client, deliver, inbox, {
           subject: "Re: Alpha and Gamma",
@@ -206,24 +209,11 @@ export const threadList = ({ test, connect }: Target) =>
 
         const result = yield* callRaw(client, ThreadList.name, { inboxId: inbox.id, limit: 1 });
 
-        const sent = Schema.decodeUnknownSync(
-          Schema.Struct({
-            threads: Schema.Array(
-              Schema.Struct({
-                id: Schema.String,
-                inboxId: Schema.String,
-                subject: Schema.String,
-                snippet: Schema.String,
-                messageCount: Schema.Number,
-                unreadCount: Schema.Number,
-                lastMessageAt: Schema.String,
-              }),
-            ),
-            nextCursor: Schema.String,
-          }),
-        )(result.structuredContent, { onExcessProperty: "error" });
-        const lastMessageAt = sent.threads[0]?.lastMessageAt ?? "";
-        expect(new Date(lastMessageAt).toISOString()).toBe(lastMessageAt);
+        const sent = fromWire(
+          Schema.Struct({ threads: Schema.Array(WireThread), nextCursor: Schema.String }),
+          result.structuredContent,
+        );
+        expect(sent.threads).toHaveLength(1);
       }),
     );
 
@@ -238,7 +228,7 @@ export const threadList = ({ test, connect }: Target) =>
           cursor: "nonsense",
         });
 
-        expect(message).toMatch(/\bcursor\b/u);
+        expect(message).toMatch(/\["cursor"\]/u);
       }),
     );
 

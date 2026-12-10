@@ -11,76 +11,76 @@ import {
 } from "#/services/message-storage";
 import InboxDo from "./inbox-do";
 
-/**
- * `MessageStorage` on one Durable Object per inbox. Binds the namespace to the
- * Worker that builds it. RPC carries plain data, so models are encoded on the
- * way in and decoded, with the inbox id, on the way out.
- */
 export const MessageStorageDo = Layer.effect(
   MessageStorage,
   Effect.gen(function* () {
     const objects = yield* InboxDo;
 
     return MessageStorage.of({
-      append: (mail, attachments, links) =>
-        objects.getByName(mail.inboxId).append(
+      append: (inbox, mail, attachments, references) =>
+        objects.getByName(inbox.id).append(
           Schema.encodeSync(Mail)(mail),
           attachments.map((attachment) => Schema.encodeSync(StoredAttachment)(attachment)),
-          links,
+          references,
         ),
-      list: (inboxId, query) =>
+      list: (inbox, query) =>
         objects
-          .getByName(inboxId)
+          .getByName(inbox.id)
           .list(query)
           .pipe(
             Effect.flatMap((page) =>
               page === null
-                ? Effect.fail(new ThreadNotFound({ inboxId, threadId: query.threadId ?? "" }))
+                ? Effect.fail(
+                    new ThreadNotFound({ inboxId: inbox.id, threadId: query.threadId ?? "" }),
+                  )
                 : Effect.succeed(
                     new MailPage({
                       messages: page.messages.map((row) =>
-                        Schema.decodeSync(MailSummary)({ ...row, inboxId }),
+                        Schema.decodeSync(MailSummary)({ ...row, inboxId: inbox.id }),
                       ),
                       nextCursor: page.nextCursor,
                     }),
                   ),
             ),
           ),
-      listThreads: (inboxId, query) =>
+      listThreads: (inbox, query) =>
         objects
-          .getByName(inboxId)
+          .getByName(inbox.id)
           .listThreads(query)
           .pipe(
             Effect.map(({ threads, next }) => ({
-              threads: threads.map((row) => Schema.decodeSync(ThreadSummary)({ ...row, inboxId })),
+              threads: threads.map((row) =>
+                Schema.decodeSync(ThreadSummary)({ ...row, inboxId: inbox.id }),
+              ),
               next,
             })),
           ),
-      get: (inboxId, messageId) =>
+      get: (inbox, messageId) =>
         objects
-          .getByName(inboxId)
+          .getByName(inbox.id)
           .get(messageId)
           .pipe(
             Effect.flatMap((row) =>
               row === null
-                ? Effect.fail(new MessageNotFound({ inboxId, messageId }))
-                : Effect.succeed(Schema.decodeSync(Mail)({ ...row, inboxId })),
+                ? Effect.fail(new MessageNotFound({ inboxId: inbox.id, messageId }))
+                : Effect.succeed(Schema.decodeSync(Mail)({ ...row, inboxId: inbox.id })),
             ),
           ),
-      setRead: (inboxId, messageId, read) =>
+      setRead: (inbox, messageId, read) =>
         objects
-          .getByName(inboxId)
+          .getByName(inbox.id)
           .setRead(messageId, read)
           .pipe(
             Effect.flatMap((row) =>
               row === null
-                ? Effect.fail(new MessageNotFound({ inboxId, messageId }))
-                : Effect.succeed(Schema.decodeSync(MailSummary)({ ...row, inboxId })),
+                ? Effect.fail(new MessageNotFound({ inboxId: inbox.id, messageId }))
+                : Effect.succeed(Schema.decodeSync(MailSummary)({ ...row, inboxId: inbox.id })),
             ),
           ),
-      getAttachment: (inboxId, messageId, attachmentId) =>
+      references: (inbox, messageId) => objects.getByName(inbox.id).references(messageId),
+      getAttachment: (inbox, messageId, attachmentId) =>
         objects
-          .getByName(inboxId)
+          .getByName(inbox.id)
           .getAttachment(messageId, attachmentId)
           .pipe(
             Effect.flatMap((row) =>

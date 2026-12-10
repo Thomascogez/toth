@@ -9,7 +9,7 @@ const teamDomain = "toth.test";
 
 const WebCrypto = Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto));
 
-/** Headers carrying a token like the one Access signs for a request it lets through, valid for an hour. */
+/** Headers carrying a token like the one Access signs for a request it lets through. */
 const signedBy = (keyPair: Jwk.KeyPair) =>
   Effect.gen(function* () {
     const key = yield* Jwk.importPrivate(keyPair.privateKey, "RS256");

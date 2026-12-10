@@ -1,9 +1,10 @@
 import { Effect, Schema } from "effect";
 import PostalMime from "postal-mime";
+import type { Address } from "postal-mime";
 
 import { StoredAttachment } from "#/models/attachment";
 import { recipientAddress } from "#/models/inbox";
-import { Mail } from "#/models/mail";
+import { Mail, mailAddress, snippetOf } from "#/models/mail";
 import { AttachmentStorage } from "#/services/attachment-storage";
 import { InboxStorage } from "#/services/inbox-storage";
 import { MessageStorage } from "#/services/message-storage";
@@ -28,9 +29,11 @@ export interface InboundMail {
   readonly raw: Effect.Effect<ArrayBuffer>;
 }
 
-/** The start of a message's text, for listings: from its text body, else its HTML. */
-const snippetOf = (text: string | undefined, html: string | undefined): string =>
-  (text ?? html?.replaceAll(/<[^>]*>/gu, " ") ?? "").replaceAll(/\s+/gu, " ").trim().slice(0, 200);
+const mailboxesIn = (addresses: ReadonlyArray<Address> | undefined) =>
+  (addresses ?? [])
+    .flatMap((address) => address.group ?? [address])
+    .filter((mailbox) => mailbox.address !== "")
+    .map((mailbox) => mailAddress(mailbox.address, mailbox.name));
 
 /** Attachment content as postal-mime returns it with `attachmentEncoding: "arraybuffer"`. */
 const toBytes = (content: ArrayBuffer | Uint8Array | string): Uint8Array => {
@@ -71,6 +74,7 @@ export const ingestMail = Effect.fn("ingestMail")(function* (mail: InboundMail) 
     PostalMime.parse(raw, { attachmentEncoding: "arraybuffer" }),
   );
   const messageId = crypto.randomUUID();
+  const links = messageLinks(email);
 
   const attachments = yield* Effect.forEach(email.attachments, (attachment) =>
     Effect.gen(function* () {
@@ -93,15 +97,20 @@ export const ingestMail = Effect.fn("ingestMail")(function* (mail: InboundMail) 
     id: messageId,
     inboxId: inbox.id,
     threadId: crypto.randomUUID(),
-    from: mail.from,
-    to: mail.to,
+    direction: "received",
+    from:
+      mailboxesIn(email.from === undefined ? [] : [email.from])[0] ?? mailAddress(mail.from, null),
+    to: mailboxesIn(email.to),
+    cc: mailboxesIn(email.cc),
+    replyTo: mailboxesIn(email.replyTo),
     subject: email.subject ?? "(no subject)",
-    snippet: snippetOf(email.text, email.html),
+    snippet: snippetOf(email.text ?? null, email.html ?? null),
     text: email.text ?? null,
     html: email.html ?? null,
     receivedAt: new Date(),
     read: false,
+    internetMessageId: links.messageId,
     attachments,
   });
-  yield* messages.append(message, attachments, messageLinks(email));
+  yield* messages.append(inbox, message, attachments, links.references);
 });

@@ -6,13 +6,14 @@ import type { Target } from "#test/support/deployment";
 import { addressOf, createInbox, receive } from "#test/support/fixtures";
 import { call, callFailure, callRaw } from "#test/support/mcp";
 import { testRefusals } from "#test/support/refusals";
+import { WireSummary, fromWire } from "#test/support/wire";
 
 export const messageList = ({ test, connect }: Target) =>
   describe("message_list", () => {
     testRefusals({ test, connect }, MessageList, { inboxId: "inbox" });
 
     test(
-      "should list a delivered message as unread, with its envelope, subject and snippet",
+      "should list a delivered message as unread, with its addresses, subject and snippet",
       Effect.gen(function* () {
         const { client, deliver } = yield* connect;
         const inbox = yield* createInbox(client, "list");
@@ -28,8 +29,9 @@ export const messageList = ({ test, connect }: Target) =>
         expect(page.messages).toHaveLength(1);
         expect(page.messages[0]).toMatchObject({
           inboxId: inbox.id,
-          from: "alice@example.org",
-          to: addressOf(inbox),
+          direction: "received",
+          from: { address: "alice@example.org", name: null },
+          to: [{ address: addressOf(inbox), name: null }],
           subject: "Quarterly report",
           snippet: "The numbers are in.",
           read: false,
@@ -140,35 +142,11 @@ export const messageList = ({ test, connect }: Target) =>
 
         const result = yield* callRaw(client, MessageList.name, { inboxId: inbox.id });
 
-        const sent = Schema.decodeUnknownSync(
-          Schema.Struct({
-            messages: Schema.Array(
-              Schema.Struct({
-                id: Schema.String,
-                inboxId: Schema.String,
-                from: Schema.String,
-                to: Schema.String,
-                subject: Schema.String,
-                snippet: Schema.String,
-                receivedAt: Schema.String,
-                read: Schema.Boolean,
-                threadId: Schema.String,
-                attachments: Schema.Array(
-                  Schema.Struct({
-                    id: Schema.String,
-                    messageId: Schema.String,
-                    filename: Schema.String,
-                    mimeType: Schema.String,
-                    size: Schema.Number,
-                  }),
-                ),
-              }),
-            ),
-            nextCursor: Schema.Null,
-          }),
-        )(result.structuredContent, { onExcessProperty: "error" });
-        const receivedAt = sent.messages[0]?.receivedAt ?? "";
-        expect(new Date(receivedAt).toISOString()).toBe(receivedAt);
+        const sent = fromWire(
+          Schema.Struct({ messages: Schema.Array(WireSummary), nextCursor: Schema.Null }),
+          result.structuredContent,
+        );
+        expect(sent.messages).toHaveLength(1);
       }),
     );
 

@@ -5,10 +5,6 @@ import { Effect, Layer } from "effect";
 import { AttachmentStorage, contentDisposition } from "#/services/attachment-storage";
 import { AttachmentsBucket } from "./bucket";
 
-/**
- * `AttachmentStorage` on R2. Binds the bucket and a presigning token to the
- * Worker that builds it.
- */
 export const AttachmentStorageR2 = Layer.effect(
   AttachmentStorage,
   Effect.gen(function* () {
