@@ -32,6 +32,7 @@
 - [Develop locally](#develop-locally)
 - [Tech stack](#tech-stack)
 - [Install with an agent](#install-with-an-agent)
+- [License](#license)
 
 ## Tools
 
@@ -266,3 +267,7 @@ this agent to it.
 
 Ask before changing anything else on my cloud account.
 ```
+
+## License
+
+toth is licensed under the [Apache License 2.0](LICENSE).
