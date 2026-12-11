@@ -52,8 +52,7 @@ const toolCallStatus = (
 /**
  * Declares the two cases every tool's suite opens with: a call to `tool`
  * without a token, and one with a token the stack never issued, both refused
- * with a 401. Each sends the tool's `tools/call` alone, without an MCP
- * client's opening discovery.
+ * with a 401.
  */
 export const testRefusals = <Parameters extends Schema.Top>(
   { test, connect }: Target,

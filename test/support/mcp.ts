@@ -7,18 +7,25 @@ import { mcpPath } from "#/mcp/server";
 export const protocol = McpProtocol.v2026_07_28;
 export const clientInfo = { name: "toth-test", version: "0.0.0" };
 
-/** The MCP endpoint of the stack at `base`. */
 export const endpointAt = (base: string | URL) => new URL(mcpPath, base);
 
-/** An MCP client for the endpoint at `url`, sending `headers` with every request, as an agent would. */
-export const mcpClient = (url: URL, headers: Readonly<Record<string, string>>) =>
+/**
+ * `through` wraps the transport, for a harness that must see the requests.
+ */
+export const mcpClient = (
+  url: URL,
+  headers: Readonly<Record<string, string>>,
+  through: (transport: McpClient.Transport) => McpClient.Transport = (transport) => transport,
+) =>
   McpClient.make(clientInfo).pipe(
-    Effect.provideServiceEffect(McpClient.Transport, McpClient.http({ url, protocol, headers })),
+    Effect.provideServiceEffect(
+      McpClient.Transport,
+      McpClient.http({ url, protocol, headers }).pipe(Effect.map(through)),
+    ),
   );
 
 export type Arguments = NonNullable<(typeof McpSchema.CallTool.payloadSchema.Type)["arguments"]>;
 
-/** The parts of a `Tool` a test needs to call it and read its result. */
 interface ToolSpec<Parameters extends Schema.Top, Success extends Schema.Top> {
   readonly name: string;
   readonly parametersSchema: Parameters;
@@ -43,10 +50,6 @@ const descriptorOf = (client: McpClient.McpClient, toolName: string) =>
     }),
   );
 
-/**
- * Calls the server's tool named like `tool` and decodes its result with that
- * tool's success schema, from the JSON the server encoded it to.
- */
 export const call = <Parameters extends Schema.Top, Success extends Schema.Top>(
   client: McpClient.McpClient,
   tool: ToolSpec<Parameters, Success>,
@@ -62,10 +65,6 @@ export const call = <Parameters extends Schema.Top, Success extends Schema.Top>(
     ),
   );
 
-/**
- * Calls a tool that should report one of its declared failures, and decodes
- * that failure. Dies when the call succeeds or fails any other way.
- */
 export const callFailure = <
   Parameters extends Schema.Top,
   Success extends Schema.Top,
@@ -90,10 +89,6 @@ export const callFailure = <
     }),
   );
 
-/**
- * Calls the tool named `toolName` and returns its result as the server sent
- * it, for checking the JSON agents receive.
- */
 export const callRaw = (client: McpClient.McpClient, toolName: string, args: Arguments) =>
   descriptorOf(client, toolName).pipe(
     Effect.flatMap((descriptor) => client.callTool({ tool: descriptor, arguments: args })),

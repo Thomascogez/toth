@@ -4,20 +4,22 @@ import { Jwk, Jwt } from "effect/jose";
 
 import { accessTokenHeader, localAudience } from "#/infra/cloudflare/access/authentication";
 
-/** The team a local Worker trusts, standing in for a real Access team. */
 const teamDomain = "toth.test";
 
 const WebCrypto = Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto));
 
-/** Headers carrying a token like the one Access signs for a request it lets through. */
-const signedBy = (keyPair: Jwk.KeyPair) =>
+/**
+ * Headers carrying a token like the one the Access team at `teamDomain` signs
+ * for a request it lets through to a local Worker, valid for an hour.
+ */
+export const accessHeaders = (keyPair: Jwk.KeyPair, team: string) =>
   Effect.gen(function* () {
     const key = yield* Jwk.importPrivate(keyPair.privateKey, "RS256");
     const now = Math.floor(Date.now() / 1000);
     const token = yield* Jwt.sign(
       Jwt.RegisteredClaims,
       {
-        iss: `https://${teamDomain}`,
+        iss: `https://${team}`,
         aud: localAudience,
         sub: "toth-test",
         iat: now,
@@ -46,7 +48,7 @@ export const makeLocalAccess = Effect.gen(function* () {
       }),
       { asPrimary: true },
     ),
-    signedIn: yield* signedBy(trusted),
-    wrongToken: yield* signedBy(untrusted),
+    signedIn: yield* accessHeaders(trusted, teamDomain),
+    wrongToken: yield* accessHeaders(untrusted, teamDomain),
   };
 }).pipe(Effect.provide(WebCrypto));

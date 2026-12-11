@@ -41,7 +41,6 @@ export interface ThreadPageQuery {
   readonly limit: number;
   /** Where the previous page ended. */
   readonly after: ThreadPosition | undefined;
-  /** Only threads with at least one unread message. */
   readonly unreadOnly: boolean;
 }
 
@@ -65,7 +64,8 @@ export class MessageStorage extends Context.Service<
      * it is in the thread `mail.threadId`, new or not. Otherwise it joins
      * their thread: when they are in several, those become one, keeping the
      * id of the thread whose oldest message is oldest. Succeeds with the id
-     * of the thread it joined.
+     * of the thread it joined. A message whose id is stored already is left
+     * as it is, and the append succeeds with its thread's id.
      */
     append(
       inbox: Inbox,

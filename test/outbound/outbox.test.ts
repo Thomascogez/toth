@@ -55,10 +55,6 @@ interface Appended {
   readonly references: ReadonlyArray<string>;
 }
 
-/**
- * Storage holding `original`, stored with `references`, that records what is
- * appended in `appended` and puts it in the thread `joins`, else its own.
- */
 const storing = (
   appended: Array<Appended>,
   options: { original?: Mail; references?: ReadonlyArray<string>; joins?: string } = {},

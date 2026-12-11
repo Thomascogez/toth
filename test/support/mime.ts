@@ -37,7 +37,6 @@ export const envelopeOf = (message: Message) => ({
   to: message.envelope?.to ?? message.to,
 });
 
-/** One MIME part: its header lines, a blank line, then its body lines. */
 type Part = ReadonlyArray<string>;
 
 const multipart = (subtype: "alternative" | "mixed", parts: ReadonlyArray<Part>): Part => {

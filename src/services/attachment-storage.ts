@@ -6,8 +6,8 @@ import type { StoredAttachment } from "#/models/attachment";
 const quoted = (value: string) => `"${value.replaceAll(/["\\]/gu, String.raw`\$&`)}"`;
 
 /**
- * The Content-Disposition a download of `filename` is served with; every
- * backend presigns with it. Header values are read as Latin-1, so the name
+ * The Content-Disposition every backend serves a download of `filename`
+ * with. Header values are read as Latin-1, so the name
  * goes in `filename*` as UTF-8 (RFC 6266), after an ASCII `filename` for
  * clients that predate it.
  */

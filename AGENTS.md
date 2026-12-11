@@ -71,6 +71,40 @@ In `src/infra/cloudflare/`:
 - A resource's logical id names its stored data: changing it deletes and
   recreates the resource. Rename only through Alchemy's `renamedFrom`.
 
+In `src/infra/aws/`:
+
+- One folder per AWS product (`dsql/`, `s3/`, `ses/`, `sqs/`, `cloudfront/`,
+  `cognito/`, `route53/`), holding its Alchemy resource and the Layers it backs.
+  `function.ts` is the Lambda: it serves the MCP server through its function URL
+  and handles SES's receipt events. `live.ts` merges the adapters.
+- Same naming as Cloudflare: `<Service><Backend>` (`InboxStorageDsql`).
+- The version is experimental: only floci has run it. `stack.ts` is the stack's
+  program: `alchemy-aws.run.ts` deploys it, and the test harness deploys it to
+  floci. Its state holds secrets (the CloudFront signing key, Cognito client
+  secrets).
+- What the stack creates or decides reaches the Lambda in its environment
+  (`CognitoEnv`, `DownloadLinksEnv`, `BouncesEnv`), each written beside the
+  code that reads it with `readFromStack` (`stack-settings.ts`). Alchemy runs
+  the Lambda's init while it plans a deploy, and binds any setting init reads
+  from the deploying shell's environment.
+- Inbound mail is two SES actions in order: `S3Action` stores the raw message,
+  then `LambdaAction` (Event) invokes the Lambda with the receipt event, which
+  carries the envelope recipients.
+- The Lambda ingests each recipient of a receipt event on its own, as a delivery
+  named by the SES message id and the recipient. Ingest derives the message's id
+  from that name (`InboundMail.deliveryId`), and storage keeps a message whose id
+  it holds already, so a retried event stores nothing twice.
+- Every write transaction on an inbox first bumps that inbox's `version`, so
+  writes to one inbox serialise. On DSQL the loser retries on SQLSTATE `40001`.
+- Both senders build `In-Reply-To` and `References` with `threadingHeaders`
+  (`src/outbound/threading-headers.ts`), each within its own header limit.
+
+`scripts/` holds what a developer runs against a dev stack, through the
+`inspector:*` and `mail:*` scripts in `package.json`: they reuse `test/`'s
+token signers and delivery helpers, and run nothing in CI. `scripts/diagrams.ts`
+draws the README's architecture diagrams into `assets/` (`vp run diagrams`):
+change it, not the SVGs, when the infrastructure changes.
+
 Import with `./` within a folder and below it, and with `#/…` (`src/`) or
 `#test/…` (`test/`) everywhere else.
 
@@ -85,7 +119,7 @@ a `Target` (`test/support/deployment.ts`): a way to declare a case, and a
 the domains it receives at and sends from. Each provider has one test file
 that runs every suite against its harness. Rules no tool shows, such as the
 headers a reply carries, have unit tests next to the folder they test
-(`test/ingest/`, `test/outbound/`, `test/cloudflare/`). What no deployment can
+(`test/ingest/`, `test/outbound/`, `test/cloudflare/`, `test/aws/`). What no deployment can
 make happen, such as the mail service refusing a message, is tested against
 the MCP server in process (`test/mcp/`), on the in-memory services of
 `test/support/fakes.ts`, which the outbox's tests use too.
@@ -105,3 +139,26 @@ never leaves the machine: the local runtime keeps it, without its headers, so
 how messages map onto Cloudflare's send call is unit-tested
 (`test/cloudflare/mail-sender.test.ts`). Local storage outlives a run, so each
 test creates its own inbox under a fresh address.
+
+`test/aws/harness.ts` deploys the Lambda and what it binds to floci, Alchemy's
+local AWS emulator, through Alchemy's test harness with `dev: true` and local
+state (stack `TothAws`, in `test/aws/stack.ts`). Docker is required: a machine's
+first run pulls floci's images, so its deploy has a 5 minute timeout. Inbox
+domains are `example.com` and `mail.example.com` whatever the developer's `.env`
+names.
+
+- `deliver` (`test/aws/delivery.ts`) does what SES's two actions do: an S3 put in
+  the inbound bucket under a fresh message id, then a synchronous invoke of the
+  Lambda with a receipt event. The Lambda's answer says which recipients it
+  accepted or rejected.
+- Floci has no Cognito whose tokens a Lambda can check. A deploy to floci passes
+  the Lambda `AWS_COGNITO_LOCAL_KEYS` instead, and a deploy to a real account
+  never does: the Lambda trusts that public key set, and
+  `test/aws/local-cognito.ts` signs the tokens the tests' clients send.
+- A deploy to floci makes the Lambda log the bounces it would send: floci's SES
+  bounces no message it did not receive itself.
+- Floci never verifies a domain identity, and sends only from verified
+  addresses. After each `inbox_create`, the harness verifies that inbox's address
+  at the sending domain (`verifyInboxAddresses` in `test/aws/floci.ts`).
+- Mail the Lambda sends goes to floci, so how messages map onto SES's
+  `SendEmail` is unit-tested (`test/aws/mail-sender.test.ts`).

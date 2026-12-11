@@ -15,7 +15,6 @@ import type { MessageNotFound } from "#/services/message-storage";
  */
 export class MailNotStored extends Schema.TaggedError<MailNotStored>()("MailNotStored", {
   inboxId: Schema.String,
-  /** The Message-ID it went out with. */
   internetMessageId: Schema.String,
 }) {}
 
@@ -25,17 +24,13 @@ export class NoReplyAddress extends Schema.TaggedError<NoReplyAddress>()("NoRepl
   messageId: Schema.String,
 }) {}
 
-/** Where a reply goes in its conversation. */
 interface Answer {
-  /** The thread of the message it answers. */
   readonly threadId: string;
-  /** The Message-ID it answers, when that message has one. */
   readonly inReplyTo: string | null;
   /** The conversation's Message-IDs, oldest first, the answered message's last. */
   readonly references: ReadonlyArray<string>;
 }
 
-/** What an agent writes in a reply. */
 interface ReplyBody {
   readonly cc: ReadonlyArray<string>;
   readonly bcc: ReadonlyArray<string>;
@@ -43,7 +38,6 @@ interface ReplyBody {
   readonly html: string | null;
 }
 
-/** What an agent writes in a new message. */
 export interface NewMessage extends ReplyBody {
   readonly to: ReadonlyArray<string>;
   readonly subject: string;
@@ -56,9 +50,6 @@ interface Sending extends NewMessage {
 }
 
 /**
- * Whom a reply to `original` goes to, its subject, and where it stands in the
- * conversation. A reply to received mail goes to its Reply-To, else its
- * sender; one to a message the inbox sent follows it up, to the same people.
  * `references` are those `original` was stored with.
  */
 const answering = (
@@ -106,12 +97,10 @@ const recipients = (addresses: ReadonlyArray<string>) =>
 export class Outbox extends Context.Service<
   Outbox,
   {
-    /** Starts a conversation from the inbox `inboxId`. */
     send(
       inboxId: string,
       message: NewMessage,
     ): Effect.Effect<Mail, InboxNotFound | MailSendFailed | MailNotStored>;
-    /** Answers the message `messageId` of the inbox `inboxId`, as `answering` says. */
     reply(
       inboxId: string,
       messageId: string,

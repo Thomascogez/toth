@@ -9,7 +9,33 @@ import { createInbox, receive } from "#test/support/fixtures";
 import { call, callFailure, callInvalid } from "#test/support/mcp";
 import { testRefusals } from "#test/support/refusals";
 
-/** The one attachment of `message`. Dies unless it has exactly one. */
+/**
+ * The seconds the signed link `url` stays valid from `now`. R2 presigns
+ * with SigV4, whose `X-Amz-Expires` states that lifetime. CloudFront's signed
+ * URLs carry the time they expire instead, `Expires`, in seconds since the
+ * epoch: their lifetime is that time less `now` in whole seconds.
+ */
+const lifetimeOf = (url: string, now: Date): number => {
+  const params = new URL(url).searchParams;
+  const amzExpires = params.get("X-Amz-Expires");
+  return amzExpires === null
+    ? Number(params.get("Expires") ?? Number.NaN) - Math.floor(now.getTime() / 1000)
+    : Number(amzExpires);
+};
+
+/**
+ * The names a Content-Disposition gives its file: `filename`, unquoted, which
+ * older clients read, and `filename*`, decoded (RFC 6266).
+ */
+const fileNamesIn = (disposition: string | undefined) => {
+  const quoted = /filename="(?<name>(?:[^"\\]|\\.)*)"/u.exec(disposition ?? "")?.groups?.["name"];
+  const encoded = /filename\*=UTF-8''(?<name>\S+)/u.exec(disposition ?? "")?.groups?.["name"];
+  return {
+    filename: quoted?.replaceAll(/\\(?<escaped>.)/gu, "$<escaped>"),
+    extended: encoded === undefined ? undefined : decodeURIComponent(encoded),
+  };
+};
+
 const onlyAttachment = Effect.fn("onlyAttachment")(function* (message: {
   readonly attachments: ReadonlyArray<AttachmentMeta>;
 }) {
@@ -51,9 +77,11 @@ export const attachmentDownloadUrl = ({ test, connect }: Target) =>
 
         expect(download.status).toBe(200);
         expect(download.headers["content-type"]).toBe("text/csv");
-        expect(download.headers["content-disposition"]).toBe(
-          `attachment; filename="invoice.csv"; filename*=UTF-8''invoice.csv`,
-        );
+        expect(download.headers["content-disposition"]).toMatch(/^attachment;/u);
+        expect(fileNamesIn(download.headers["content-disposition"])).toEqual({
+          filename: "invoice.csv",
+          extended: "invoice.csv",
+        });
         expect(yield* download.text).toBe("total,42\n");
       }),
     );
@@ -78,10 +106,10 @@ export const attachmentDownloadUrl = ({ test, connect }: Target) =>
         const download = yield* HttpClient.get(downloadUrl);
 
         expect(attachment.filename).toBe('say "hi".txt');
-        expect(download.status).toBe(200);
-        expect(download.headers["content-disposition"]).toBe(
-          String.raw`attachment; filename="say \"hi\".txt"; filename*=UTF-8''say%20%22hi%22.txt`,
-        );
+        expect(fileNamesIn(download.headers["content-disposition"])).toEqual({
+          filename: 'say "hi".txt',
+          extended: 'say "hi".txt',
+        });
       }),
     );
 
@@ -106,10 +134,10 @@ export const attachmentDownloadUrl = ({ test, connect }: Target) =>
         });
         const download = yield* HttpClient.get(downloadUrl);
 
+        const { filename, extended } = fileNamesIn(download.headers["content-disposition"]);
         expect(attachment.filename).toBe("facture (été) €.pdf");
-        expect(download.headers["content-disposition"]).toBe(
-          `attachment; filename="facture (ete) _.pdf"; filename*=UTF-8''facture%20%28%C3%A9t%C3%A9%29%20%E2%82%AC.pdf`,
-        );
+        expect(extended).toBe("facture (été) €.pdf");
+        expect(filename).toMatch(/^[ -~]+$/u);
       }),
     );
 
@@ -185,9 +213,10 @@ export const attachmentDownloadUrl = ({ test, connect }: Target) =>
         const byDefault = yield* call(client, AttachmentDownloadUrl, ids);
         const asked = yield* call(client, AttachmentDownloadUrl, { ...ids, expiresIn: 60 });
 
-        // Presigned URLs from R2 and S3 alike state their lifetime in SigV4's X-Amz-Expires.
-        expect(new URL(byDefault.url).searchParams.get("X-Amz-Expires")).toBe("900");
-        expect(new URL(asked.url).searchParams.get("X-Amz-Expires")).toBe("60");
+        expect(lifetimeOf(byDefault.url, new Date())).toBeGreaterThanOrEqual(895);
+        expect(lifetimeOf(byDefault.url, new Date())).toBeLessThanOrEqual(900);
+        expect(lifetimeOf(asked.url, new Date())).toBeGreaterThanOrEqual(55);
+        expect(lifetimeOf(asked.url, new Date())).toBeLessThanOrEqual(60);
       }),
     );
 

@@ -105,6 +105,26 @@ export const messageGet = ({ test, connect }: Target) =>
     );
 
     test(
+      "should give a message with only an HTML body the text of its HTML",
+      Effect.gen(function* () {
+        const { client, deliver } = yield* connect;
+        const inbox = yield* createInbox(client, "htmltext");
+        const html =
+          "<style>p { color: red }</style><h1>Your invoice</h1>" +
+          '<p>Hello Jane &amp; team,<br>confirm at <a href="https://acme.example/confirm">this link</a>.</p>' +
+          '<img src="https://t.example/pixel.gif" alt="">';
+        const summary = yield* receive(client, deliver, inbox, { subject: "Invoice", html });
+
+        const mail = yield* call(client, MessageGet, { inboxId: inbox.id, messageId: summary.id });
+
+        expect(mail.text).toBe(
+          "Your invoice\n\nHello Jane & team,\nconfirm at this link [https://acme.example/confirm].",
+        );
+        expect(mail.html).toContain(html);
+      }),
+    );
+
+    test(
       "should take the snippet from the HTML body when there is no text body",
       Effect.gen(function* () {
         const { client, deliver } = yield* connect;

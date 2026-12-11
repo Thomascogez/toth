@@ -71,7 +71,7 @@ export const MessageList = Tool.make("message_list", {
 
 export const MessageGet = Tool.make("message_get", {
   description:
-    "Read one message, including its parsed text and HTML bodies and its attachments' metadata.",
+    "Read one message, including its parsed text and HTML bodies and its attachments' metadata. A received message with only an HTML body gets the text of its HTML as its text body.",
   parameters: Schema.Struct({
     inboxId: Schema.String,
     messageId: Schema.String,
@@ -146,7 +146,7 @@ export const MessageReply = Tool.make("message_reply", {
 });
 
 const defaultExpiresIn = 900;
-/** The longest R2 and S3 presigned URLs live: 7 days. */
+/** The longest an R2 presigned URL lives: 7 days. */
 const maxExpiresIn = 604_800;
 
 export const AttachmentDownloadUrl = Tool.make("attachment_download_url", {

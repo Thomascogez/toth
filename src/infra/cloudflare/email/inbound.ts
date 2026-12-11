@@ -10,12 +10,13 @@ const readBody = (message: ForwardableEmailMessage): Effect.Effect<ArrayBuffer> 
   Effect.promise(() => new Response(message.body as unknown as BodyInit).arrayBuffer());
 
 /**
- * Email Routing handler: hands each delivery to the shared ingest pipeline and
- * bounces unknown recipients. Any other failure escapes, which Alchemy reports
+ * Any failure other than an unknown recipient escapes, which Alchemy reports
  * to Cloudflare as a temporary SMTP failure.
  */
 export const handleInboundEmail = (message: ForwardableEmailMessage) =>
   ingestMail({
+    // Email Routing tells no retry apart: a sending server retries in a session of its own.
+    deliveryId: crypto.randomUUID(),
     from: message.from,
     to: message.to,
     raw: readBody(message),

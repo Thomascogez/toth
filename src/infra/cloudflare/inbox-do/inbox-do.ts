@@ -58,11 +58,6 @@ const SUMMARY_COLUMNS = `id, thread_id, direction, sender, to_addresses, cc_addr
   reply_to_addresses, subject, snippet, received_at, read, internet_message_id`;
 const MESSAGE_COLUMNS = `${SUMMARY_COLUMNS}, text, html`;
 
-/**
- * The threads of the messages a new message is linked to, the one whose
- * oldest message is oldest first. Bound to its references as one JSON array,
- * then its Message-ID twice. A null Message-ID matches nothing.
- */
 const LINKED_THREADS = `
   WITH linked (thread_id) AS (
     SELECT thread_id FROM messages
@@ -80,7 +75,6 @@ const LINKED_THREADS = `
   ORDER BY MIN(received_at), thread_id`;
 const ATTACHMENT_COLUMNS = "id, message_id, filename, mime_type, size, key";
 
-/** A JSON address column, as RPC carries it. */
 const parseAddress = Schema.decodeSync(Schema.fromJsonString(Schema.toEncoded(MailAddress)));
 const parseAddresses = Schema.decodeSync(
   Schema.fromJsonString(Schema.Array(Schema.toEncoded(MailAddress))),
@@ -175,8 +169,7 @@ export default class InboxDo extends Cloudflare.DurableObject<InboxDo>()(
       );
 
     /**
-     * The attachments of each of `messageIds`, by file name, in one query. The
-     * ids travel as one JSON parameter, however many there are: Cloudflare
+     * The ids travel as one JSON parameter, however many there are: Cloudflare
      * caps bound parameters per query at 100.
      */
     const attachmentsOf = (messageIds: ReadonlyArray<string>) =>
@@ -209,6 +202,13 @@ export default class InboxDo extends Cloudflare.DurableObject<InboxDo>()(
           state.storage
             .transaction(
               Effect.gen(function* () {
+                const [stored] = yield* query<{ thread_id: string }>(
+                  "SELECT thread_id FROM messages WHERE id = ?",
+                  mail.id,
+                );
+                if (stored !== undefined) {
+                  return stored.thread_id;
+                }
                 const referenced = JSON.stringify(references);
                 const [kept, ...merged] = yield* query<{ thread_id: string }>(
                   LINKED_THREADS,
