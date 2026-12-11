@@ -23,6 +23,16 @@
   It is named after Thoth, the Egyptian god of writing.
 </p>
 
+## Contents
+
+- [Tools](#tools)
+- [How it works](#how-it-works)
+- [Installation](#installation)
+- [Connect an agent](#connect-an-agent)
+- [Develop locally](#develop-locally)
+- [Tech stack](#tech-stack)
+- [Install with an agent](#install-with-an-agent)
+
 ## Tools
 
 | Tool                      | What it does                                                                       |
@@ -78,15 +88,12 @@ kept, so it can be replayed. Download links are CloudFront signed URLs.
 
 ## Installation
 
-Every deployment needs:
+You need:
 
 - A domain that receives no mail elsewhere: toth takes every address on it.
-- A domain to send from. Prefer a subdomain such as `mail.example.com`, since
-  setting up sending can add a strict DMARC record to it.
+- A domain to send from, preferably a subdomain such as `mail.example.com`.
 - [Vite+](https://viteplus.dev) (`curl -fsSL https://vite.plus | bash`), which
   brings Node and pnpm.
-
-Get the code and its dependencies, then follow your platform's section:
 
 ```sh
 git clone https://github.com/Thomascogez/toth.git && cd toth
@@ -94,233 +101,105 @@ vp install
 cp .env.example .env
 ```
 
-### Cloudflare
+Then open your platform below, fill in `.env` and deploy.
 
-You also need:
+<details>
+<summary><b>Cloudflare</b></summary>
 
-- A Cloudflare account, with your domain on it. Deploying turns on Email
-  Routing for the domain, which changes its MX records.
-- A Cloudflare Zero Trust team (the free plan is enough): Cloudflare Access
-  signs people in.
-- The Workers Paid plan, to send mail to any address.
+You also need a Cloudflare account with your domain on it, a Zero Trust team
+(the free plan is enough), and the Workers Paid plan to send to any address.
 
-Fill in `.env`:
-
-| Setting                            | What to put there                                                                                 |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `CLOUDFLARE_EMAIL_ZONE`            | Your domain, such as `example.com`. Inboxes receive mail at `username@` it.                       |
-| `CLOUDFLARE_EMAIL_SENDING_DOMAIN`  | The domain inboxes send from, such as `mail.example.com`. Deploying onboards it to Email Sending. |
-| `CLOUDFLARE_ACCESS_ALLOW`          | Who may sign in, comma-separated: an email address, or `@example.com` for everyone there.         |
-| `CLOUDFLARE_ACCESS_TEAM_DOMAIN`    | Your Zero Trust team domain, `<team>.cloudflareaccess.com`.                                       |
-| `CLOUDFLARE_ACCESS_SERVICE_TOKENS` | Optional: names of service tokens to create, for programs that cannot sign in.                    |
-
-Then deploy:
+| Setting                            | What to put there                                                                         |
+| ---------------------------------- | ----------------------------------------------------------------------------------------- |
+| `CLOUDFLARE_EMAIL_ZONE`            | Your domain, such as `example.com`. Inboxes receive mail at `username@` it.               |
+| `CLOUDFLARE_EMAIL_SENDING_DOMAIN`  | The domain inboxes send from, such as `mail.example.com`.                                 |
+| `CLOUDFLARE_ACCESS_ALLOW`          | Who may sign in, comma-separated: an email address, or `@example.com` for everyone there. |
+| `CLOUDFLARE_ACCESS_TEAM_DOMAIN`    | Your Zero Trust team domain, `<team>.cloudflareaccess.com`.                               |
+| `CLOUDFLARE_ACCESS_SERVICE_TOKENS` | Optional: names of service tokens to create, for programs that cannot sign in.            |
 
 ```sh
 vp run deploy:cloudflare
 ```
 
-On the first deploy, Alchemy asks you to connect your Cloudflare account (in
-CI, set `CLOUDFLARE_API_TOKEN` instead). The deploy prints the Worker's URL:
-the MCP endpoint is that URL followed by `/mcp`.
+The first deploy asks you to connect your Cloudflare account (in CI, set
+`CLOUDFLARE_API_TOKEN`). Deploying turns on Email Routing for the domain, which
+changes its MX records, and onboards the sending domain to Email Sending, which
+can add a strict DMARC record to it.
 
-A program that cannot sign in uses a service token: add a name for it to
-`CLOUDFLARE_ACCESS_SERVICE_TOKENS`, deploy, print the token with
-`vp exec alchemy state read --config alchemy-cloudflare.run.ts --reveal Toth/<stage>/ServiceTokens/<name>`,
-and send its `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers with
-every request.
-
-### AWS
+</details>
 
 > [!WARNING]
-> The AWS version is experimental. It is built and tested only against
-> floci, Alchemy's local AWS emulator, and
-> has never been deployed to a real AWS account. Expect to find problems on a
-> first real deployment, and read the checklist below before you rely on it.
+> The AWS version is experimental: it is built and tested only against floci,
+> Alchemy's local AWS emulator, and has never been deployed to a real AWS
+> account.
 
-You also need:
+<details>
+<summary><b>AWS</b></summary>
 
-- An AWS account and credentials the deploy can use (Alchemy reads them as the
-  AWS CLI does, such as `AWS_PROFILE`).
-- A region where Amazon SES receives mail and Aurora DSQL runs: see their
-  endpoints for [SES](https://docs.aws.amazon.com/general/latest/gr/ses.html)
-  (Email Receiving) and [DSQL](https://docs.aws.amazon.com/general/latest/gr/dsql.html).
-- Access to the DNS of your domain's parent, to delegate the domain once.
-  Deploying creates a Route 53 hosted zone for the domain, so use a subdomain
-  such as `agents.example.com` that receives no mail elsewhere. When the zone
-  has no DMARC record, the deploy writes one that only monitors (`p=none`) at
-  `_dmarc.<zone>`; receivers apply it to the sending domain's mail only when the
-  zone is the sending domain or its organizational domain, and otherwise the
-  organizational domain's policy, if it publishes one.
-- Docker, only to run the tests or `vp run dev:aws`.
+You also need AWS credentials the deploy can use, read as the AWS CLI reads
+them (such as `AWS_PROFILE`), and access to your domain's parent DNS, to
+delegate the domain once.
 
-Deploying activates the stack's SES receipt rule set. An account and region have
-one active set, so it switches off any other SES receiving there, and two toth
-stages in one account and region would take each other's mail: give each
-receiving stage its own account or region.
-
-Fill in `.env`:
-
-| Setting                    | What to put there                                                                                                                                                               |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AWS_REGION`               | The region to deploy to: one where Amazon SES receives mail and Aurora DSQL runs.                                                                                               |
-| `AWS_EMAIL_ZONE`           | Your domain, such as `agents.example.com`, by name and not by hosted zone id. Inboxes receive mail at `username@` it.                                                           |
-| `AWS_EMAIL_SENDING_DOMAIN` | The domain inboxes send from, within that zone, such as `mail.agents.example.com`. The deploy verifies it with SES by DKIM and sets `bounce.` under it as the MAIL FROM domain. |
-| `AWS_COGNITO_CLIENTS`      | Optional: names of Cognito app clients to create, for programs that use the MCP endpoint. Removing a name deletes its client, and the next deploy stops its tokens working.     |
-
-Then deploy:
+| Setting                    | What to put there                                                                                                                                                                                           |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AWS_REGION`               | A region where SES receives mail and Aurora DSQL runs: see the [SES](https://docs.aws.amazon.com/general/latest/gr/ses.html) and [DSQL](https://docs.aws.amazon.com/general/latest/gr/dsql.html) endpoints. |
+| `AWS_EMAIL_ZONE`           | Your domain, by name, such as `agents.example.com`. Inboxes receive mail at `username@` it.                                                                                                                 |
+| `AWS_EMAIL_SENDING_DOMAIN` | The domain inboxes send from, within that zone, such as `mail.agents.example.com`.                                                                                                                          |
+| `AWS_COGNITO_CLIENTS`      | Optional: names of Cognito app clients to create, for programs that use the MCP endpoint.                                                                                                                   |
 
 ```sh
 vp run deploy:aws
 ```
 
-The deploy prints four values:
+Deploying:
 
-- `nameServers`: the hosted zone's name servers. Add them as NS records for
-  `AWS_EMAIL_ZONE` at the parent domain's DNS, wherever that lives (Cloudflare
-  included). Until you do, SES cannot verify the sending domain, so sending
-  fails, and mail does not arrive. Destroying a stage keeps the zone, so the
-  delegation never breaks.
-- `url`: the MCP endpoint, the Lambda's function URL followed by `/mcp`. To see
-  it again later, run `vp run deploy:aws` again: with nothing changed, it prints the
-  values and changes nothing.
-- `tokenEndpoint`: `https://<prefix>.auth.<region>.amazoncognito.com/oauth2/token`,
-  where the user pool's domain prefix is generated.
-- `clientIds`: the id of each Cognito client, in the order of `AWS_COGNITO_CLIENTS`.
+- creates a Route 53 hosted zone for the domain, with the sending domain's DKIM
+  and MAIL FROM records, and a monitoring-only DMARC record (`p=none`) when the
+  zone has none;
+- activates the stack's SES receipt rule set, which switches off any other SES
+  receiving in that account and region, another toth stage's included;
+- prints `nameServers`: add them as NS records for the domain at its parent.
+  Until then, nothing sends and no mail arrives.
 
-A new AWS account is in the SES sandbox: it sends only to verified addresses
-until you ask AWS for production access, in the SES console. Receiving is not
-affected.
-
-There is no fixed monthly cost beyond the Route 53 hosted zone, about $0.50 a
-month. Aurora DSQL, Lambda, S3, CloudFront and SES bill by use, and Cognito
-bills about $0.00225 for each token it issues.
-
-#### Signing in
-
-MCP clients cannot sign in with a browser on AWS yet. A program gets a token
-from Cognito with a client's id and secret. Name a client in
-`AWS_COGNITO_CLIENTS`, deploy, and print its id and secret with:
-
-```sh
-vp exec alchemy state read --config alchemy-aws.run.ts --reveal Toth/<stage>/ServiceClients/<name>
-```
-
-Then ask the token endpoint for a token, and give it to your MCP client:
-
-```sh
-curl -s <tokenEndpoint> \
-  -u "<client id>:<client secret>" \
-  -d "grant_type=client_credentials&scope=toth/mcp"
-
-claude mcp add --transport http toth <url> --header "Authorization: Bearer <token>"
-```
-
-A token lasts 24 hours, the most Cognito allows, so repeat both steps daily
-until browser sign-in comes. Keep a token until it expires rather than asking
-for a new one on each call.
-
-Removing a name from `AWS_COGNITO_CLIENTS` deletes its client, and the next
-deploy stops the Lambda from accepting the tokens that client already holds,
-which would otherwise stay valid until they expire. The Lambda admits only
-tokens of the clients the stack lists, and none when it lists none.
-
-#### Mail the stack cannot deliver
-
-Cloudflare refuses mail for an unknown address during SMTP. On AWS, SES has
-accepted the mail before toth sees it, so toth sends a bounce afterwards, and
-only when the sender is worth bouncing to: its SPF check passes, SES does not
-flag the message as spam or a virus, and the envelope sender is not empty.
-Anything else is dropped without a bounce, since a bounce to a forged sender
-is backscatter that can get the account's SES sending paused.
-
-If the Lambda fails on a receipt event, Lambda retries it twice. An event that
-fails every attempt goes to the `FailedReceipts` SQS queue, where it stays 7
-days, as long as the raw message it names stays in the inbound bucket: replay
-within that. To replay it, find the queue, read a message, and invoke the Lambda
-with the original SES event, which is the record's `requestPayload`:
-
-```sh
-QUEUE_URL=$(aws sqs get-queue-url --queue-name <FailedReceipts queue name> --query QueueUrl --output text)
-aws sqs receive-message --queue-url "$QUEUE_URL" --max-number-of-messages 1 \
-  --query 'Messages[0]' --output json > failed.json &&
-  jq -e '.Body | fromjson | .requestPayload' failed.json > event.json &&
-  aws lambda invoke --function-name <Api function name> --invocation-type Event \
-    --cli-binary-format raw-in-base64-out --payload file://event.json /dev/null &&
-  aws sqs delete-message --queue-url "$QUEUE_URL" \
-    --receipt-handle "$(jq -r .ReceiptHandle failed.json)"
-```
-
-The queue's name begins with `Toth-FailedReceipts-<stage>-`, the function's
-with `Toth-Api-<stage>-`; `aws sqs list-queues` and
-`aws lambda list-functions` show them. The commands delete the message only
-once Lambda has accepted the replay; if any step fails, the message stays in
-the queue. Accepting is all an `Event` invocation reports, but a replay that
-fails again goes back to `FailedReceipts` under the same retries, so nothing
-is lost. A replayed event skips the recipients it already delivered to.
-
-#### State and secrets
-
-Alchemy keeps the stack's state, which holds each Cognito client's secret and
-the private key that signs attachment download links, in a DynamoDB table named
-`alchemy-state` in your account and region (`AWS.state()` in
-`alchemy-aws.run.ts`). Treat that table, and the KMS key Alchemy encrypts it
-with, as secrets: allow only the people who deploy to read them.
-
-<details>
-<summary>What a first real deployment must check</summary>
-
-Nothing below has run outside the emulator. Work through it on a test
-subdomain, and take the experimental mark off once it passes:
-
-- Deploy the stack, delegate the zone, and see the SES identity verify.
-- A first deploy into an empty account creates the receipt rule after the Lambda
-  permission and the inbound bucket policy, without retries.
-- Mail to an inbox arrives with the right envelope recipient, Bcc included, and
-  mail to an unknown address, from a sender that passes SPF, bounces with
-  ingest's reason, and mail from a sender that fails SPF, spam, and mail with a
-  null sender get no bounce.
-- A 20–30 MB message with attachments, sent to two inboxes, is stored in both.
-- A receipt event that fails every attempt lands in the failed-receipts queue,
-  and replaying it stores the message.
-- A client with a Cognito token lists, reads, sends and replies, and a reply
-  threads at the recipient through `In-Reply-To`.
-- The Cognito domain's generated prefix is accepted, and its token endpoint
-  issues the `toth/mcp` scope.
-- Concurrent appends to one inbox that link the same threads merge correctly,
-  retrying on DSQL's concurrency conflicts.
-- A thread merge near DSQL's per-transaction row limit: record what happens.
-- A message whose Message-ID, or a referenced id, exceeds DSQL's key size limit:
-  record the limit and what happens.
-- DSQL limits: 1 MiB per non-indexed column, 2 MiB per row, 10 MiB written per
-  transaction. A message whose text or HTML body exceeds them, and a thread
-  merge that rewrites many rows: record what happens.
-- Bounces arrive from `mailer-daemon@` the sending domain.
-- DSQL accepts the storage queries as written: array parameters, `unnest ... WITH
-  ORDINALITY`, and correlated scalar subqueries in a select list.
-- DSQL orders text as floci's PostgreSQL does (C collation), which message and
-  thread ordering rely on.
-- The migrations, `CREATE INDEX ASYNC` included, apply on real DSQL.
-- A download link still works after the Lambda's credentials have rotated, up to
-  the 7-day maximum.
-- An unsigned, expired or tampered download link, and a direct S3 request for
-  an attachment, are refused.
-- Sending from an inbox with a long non-ASCII name: the From header is
-  accepted and displays correctly.
+A new AWS account sends only to verified addresses until you ask for SES
+production access. Beyond the hosted zone, about $0.50 a month, everything
+bills by use. [docs/aws.md](docs/aws.md) covers bounces, replaying failed
+receipts and the stack's secrets.
 
 </details>
 
 ## Connect an agent
 
-Point any MCP client that supports remote servers with OAuth at your
-deployment's `/mcp` endpoint. For example, Claude Code:
+**On Cloudflare**, the MCP endpoint is the Worker URL the deploy prints,
+followed by `/mcp`. Add it to any MCP client that supports remote servers with
+OAuth, such as Claude Code:
 
 ```sh
-claude mcp add --transport http toth https://<your-deployment>/mcp
+claude mcp add --transport http toth https://<worker url>/mcp
 ```
 
-Its first call opens your platform's sign-in in the browser. On AWS there is no
-browser sign-in yet: see [Signing in](#signing-in) under AWS.
+Its first call opens Access's sign-in in the browser. A program that cannot
+sign in uses a service token: name it in `CLOUDFLARE_ACCESS_SERVICE_TOKENS`,
+deploy, print it with the command below, and send its `CF-Access-Client-Id` and
+`CF-Access-Client-Secret` headers with every request.
+
+```sh
+vp exec alchemy state read --config alchemy-cloudflare.run.ts --reveal Toth/<stage>/ServiceTokens/<name>
+```
+
+**On AWS**, there is no browser sign-in yet: programs use a Cognito client's
+token. Name a client in `AWS_COGNITO_CLIENTS` and deploy, which prints the MCP
+endpoint as `url` and the `tokenEndpoint`. Then print the client's id and
+secret, get a token, and give it to your MCP client:
+
+```sh
+vp exec alchemy state read --config alchemy-aws.run.ts --reveal Toth/<stage>/ServiceClients/<name>
+curl -s <tokenEndpoint> -u "<client id>:<client secret>" -d "grant_type=client_credentials&scope=toth/mcp"
+claude mcp add --transport http toth <url> --header "Authorization: Bearer <token>"
+```
+
+A token lasts 24 hours, and Cognito bills each one it issues: keep it until it
+expires. Removing a client's name and deploying stops its tokens working.
 
 ## Develop locally
 

@@ -78,7 +78,8 @@ In `src/infra/aws/`:
   `function.ts` is the Lambda: it serves the MCP server through its function URL
   and handles SES's receipt events. `live.ts` merges the adapters.
 - Same naming as Cloudflare: `<Service><Backend>` (`InboxStorageDsql`).
-- The version is experimental: only floci has run it. `stack.ts` is the stack's
+- The version is experimental: only floci has run it. `docs/aws.md` lists what
+  a first real deployment must check, and how to operate the stack. `stack.ts` is the stack's
   program: `alchemy-aws.run.ts` deploys it, and the test harness deploys it to
   floci. Its state holds secrets (the CloudFront signing key, Cognito client
   secrets).
