@@ -1,8 +1,8 @@
 import { Schema } from "effect";
+import { compile } from "html-to-text";
 
 import { AttachmentMeta } from "./attachment";
 
-/** A mailbox as a mail header names it. */
 export class MailAddress extends Schema.Class<MailAddress>("MailAddress")({
   address: Schema.String,
   /** Its display name; null when the header gives none. */
@@ -40,6 +40,7 @@ export class MailSummary extends Schema.Class<MailSummary>("MailSummary")({
 }) {}
 
 export class Mail extends MailSummary.extend<Mail>("Mail")({
+  /** Received: the text body, else the text of the HTML body. */
   text: Schema.NullOr(Schema.String),
   html: Schema.NullOr(Schema.String),
 }) {}
@@ -49,6 +50,29 @@ export class MailPage extends Schema.Class<MailPage>("MailPage")({
   nextCursor: Schema.NullOr(Schema.String),
 }) {}
 
-/** The start of a message's text, for listings: from its text body, else its HTML. */
+/**
+ * The text a mail client shows for an HTML body: no markup, styles, scripts or
+ * images, each link followed by its address unless its text is the address,
+ * and lines left unwrapped. Every table is laid out in columns, and no cell
+ * wraps: email layouts nest whole messages in tables.
+ */
+export const textOfHtml: (html: string) => string = compile({
+  wordwrap: false,
+  selectors: [
+    ...["h1", "h2", "h3", "h4", "h5", "h6"].map((selector) => ({
+      selector,
+      options: { uppercase: false },
+    })),
+    { selector: "a", options: { hideLinkHrefIfSameAsText: true } },
+    { selector: "img", format: "skip" },
+    {
+      selector: "table",
+      format: "dataTable",
+      options: { maxColumnWidth: 10_000, uppercaseHeaderCells: false },
+    },
+  ],
+});
+
+/** The start of a message's text, for listings: from its text body, else its HTML's text. */
 export const snippetOf = (text: string | null, html: string | null): string =>
-  (text ?? html?.replaceAll(/<[^>]*>/gu, " ") ?? "").replaceAll(/\s+/gu, " ").trim().slice(0, 200);
+  (text ?? (html === null ? "" : textOfHtml(html))).replaceAll(/\s+/gu, " ").trim().slice(0, 200);

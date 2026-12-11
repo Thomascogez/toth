@@ -27,7 +27,7 @@ export type ThreadPosition = typeof ThreadPosition.Type;
 
 /**
  * A position as agents hold it: an opaque string they only pass back.
- * Decoding refuses any string `threadCursor` did not make.
+ * Decoding refuses any string that is not an encoded position.
  */
 export const ThreadCursor = Schema.StringFromBase64Url.pipe(
   Schema.decodeTo(Schema.fromJsonString(ThreadPosition)),

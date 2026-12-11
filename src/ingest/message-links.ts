@@ -1,4 +1,3 @@
-/** What a message's mail headers say about the messages it belongs with. */
 interface MessageLinks {
   /** Its Message-ID header, without angle brackets; null when it has none. */
   readonly messageId: string | null;

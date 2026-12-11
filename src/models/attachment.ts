@@ -1,6 +1,5 @@
 import { Schema } from "effect";
 
-/** An attachment as agents see it. */
 export class AttachmentMeta extends Schema.Class<AttachmentMeta>("AttachmentMeta")({
   id: Schema.String,
   messageId: Schema.String,

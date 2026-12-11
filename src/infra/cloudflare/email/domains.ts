@@ -14,5 +14,4 @@ const ZoneName = Domain.check(
 /** The zone whose mail Email Routing sends to the Worker: every inbox's domain. */
 export const MailZone = Config.schema(ZoneName, "CLOUDFLARE_EMAIL_ZONE");
 
-/** The domain, within the zone, inboxes send from. */
 export const SendingDomain = Config.schema(ZoneName, "CLOUDFLARE_EMAIL_SENDING_DOMAIN");

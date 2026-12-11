@@ -9,7 +9,6 @@ import { MailDomain } from "#/services/mail-domain";
 import { MailSender } from "#/services/mail-sender";
 import { MessageStorage } from "#/services/message-storage";
 
-/** The one inbox the fakes store. */
 export const inbox = new Inbox({
   id: "inbox",
   domain: "example.com",
@@ -22,10 +21,11 @@ const unused = () => Effect.die(new Error("The test did not expect this call"));
 
 /** What a test's fakes do beyond the defaults: every call it leaves out dies. */
 export interface FakeWorld {
-  /** The one inbox, in place of `inbox`. */
   readonly inbox?: Inbox;
   readonly sender?: Partial<Context.Service.Shape<typeof MailSender>>;
   readonly messages?: Partial<Context.Service.Shape<typeof MessageStorage>>;
+  readonly inboxes?: Partial<Context.Service.Shape<typeof InboxStorage>>;
+  readonly attachments?: Partial<Context.Service.Shape<typeof AttachmentStorage>>;
 }
 
 /**
@@ -47,9 +47,13 @@ export const fakeServices = (world: FakeWorld = {}) => {
         list: unused,
         findByAddress: unused,
         create: unused,
+        ...world.inboxes,
       }),
     ),
-    Layer.succeed(AttachmentStorage, AttachmentStorage.of({ put: unused, downloadUrl: unused })),
+    Layer.succeed(
+      AttachmentStorage,
+      AttachmentStorage.of({ put: unused, downloadUrl: unused, ...world.attachments }),
+    ),
     Layer.succeed(
       MessageStorage,
       MessageStorage.of({

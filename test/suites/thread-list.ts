@@ -218,7 +218,7 @@ export const threadList = ({ test, connect }: Target) =>
     );
 
     test(
-      "should refuse a cursor it did not issue, naming the field",
+      "should refuse a malformed cursor, naming the field",
       Effect.gen(function* () {
         const { client } = yield* connect;
         const inbox = yield* createInbox(client, "forged");

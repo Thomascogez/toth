@@ -20,14 +20,9 @@ export const Domain = AddressPart.pipe(
 );
 export type Domain = typeof Domain.Type;
 
-/** The address an inbox receives mail at, as inboxes are looked up by. */
 export const Address = Schema.Struct({ username: Username, domain: Domain });
 export type Address = typeof Address.Type;
 
-/**
- * The inbox address an SMTP envelope recipient (`user@domain`) names. Fails
- * when it names none an inbox could have.
- */
 export const recipientAddress = (recipient: string): Effect.Effect<Address, Schema.SchemaError> => {
   const at = recipient.lastIndexOf("@");
   return Schema.decodeUnknownEffect(Address)({

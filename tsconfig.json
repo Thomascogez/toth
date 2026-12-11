@@ -20,5 +20,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "test", "alchemy-cloudflare.run.ts"]
+  "include": ["src", "test", "scripts", "alchemy-cloudflare.run.ts"]
 }

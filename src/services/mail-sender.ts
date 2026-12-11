@@ -31,7 +31,6 @@ export class MailSendFailed extends Schema.TaggedError<MailSendFailed>()("MailSe
   reason: Schema.String,
 }) {}
 
-/** Sends mail from the inboxes' sending domain. */
 export class MailSender extends Context.Service<
   MailSender,
   {

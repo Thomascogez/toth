@@ -9,8 +9,6 @@ import { handleInboundEmail } from "./email/inbound";
 import { CloudflareLive } from "./live";
 
 /**
- * The MCP endpoint (`fetch`) and the Email Routing handler (`email`).
- *
  * The services are built in the scope Alchemy keeps open for the Worker
  * instance, not through `Effect.provide`, whose scope closes once this
  * effect returns: what they hold must outlive it to serve requests.

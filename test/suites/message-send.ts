@@ -1,9 +1,9 @@
 import { describe, expect } from "@effect/vitest";
 import { Effect } from "effect";
 
-import { MessageList, MessageSend, ThreadList } from "#/mcp/tools";
+import { InboxCreate, MessageList, MessageSend, ThreadList } from "#/mcp/tools";
 import type { Target } from "#test/support/deployment";
-import { addressOf, createInbox, receive, threadsOf } from "#test/support/fixtures";
+import { addressOf, createInbox, freshUsername, receive, threadsOf } from "#test/support/fixtures";
 import { call, callFailure, callInvalid } from "#test/support/mcp";
 import { testRefusals } from "#test/support/refusals";
 
@@ -50,6 +50,31 @@ export const messageSend = ({ test, connect }: Target) =>
         expect(page.messages.map((message) => [message.id, message.threadId])).toEqual([
           [sent.id, sent.threadId],
         ]);
+      }),
+    );
+
+    test(
+      "should send from an inbox whose name a header must quote or encode",
+      Effect.gen(function* () {
+        const { client } = yield* connect;
+        const names = ['Acme, "Support"', "Équipe"];
+
+        const sent = yield* Effect.forEach(names, (inboxName) =>
+          Effect.gen(function* () {
+            const inbox = yield* call(client, InboxCreate, {
+              username: freshUsername("named"),
+              name: inboxName,
+            });
+            return yield* call(client, MessageSend, {
+              inboxId: inbox.id,
+              to: ["alice@example.org"],
+              subject: "Named",
+              text: "Hello.",
+            });
+          }),
+        );
+
+        expect(sent.map((message) => message.from.name)).toEqual(names);
       }),
     );
 

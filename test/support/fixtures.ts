@@ -12,14 +12,12 @@ export const freshUsername = (prefix: string) => `${prefix}-${crypto.randomUUID(
 
 export const addressOf = (inbox: Inbox) => `${inbox.username}@${inbox.domain}`;
 
-/** Creates an inbox under a fresh username, on the deployment's domain. */
 export const createInbox = (client: McpClient.McpClient, prefix: string) =>
   call(client, InboxCreate, {
     username: freshUsername(prefix),
     name: prefix,
   });
 
-/** A message for `receive`: addressed to the inbox, from a default sender. */
 export interface Mail extends Omit<Message, "from" | "to"> {
   readonly from?: string;
 }

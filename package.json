@@ -8,20 +8,33 @@
   },
   "scripts": {
     "dev:cloudflare": "alchemy dev --config alchemy-cloudflare.run.ts",
-    "deploy:cloudflare": "alchemy deploy --config alchemy-cloudflare.run.ts"
+    "deploy:cloudflare": "alchemy deploy --config alchemy-cloudflare.run.ts",
+    "dev:aws": "alchemy dev --config alchemy-aws.run.ts",
+    "deploy:aws": "alchemy deploy --config alchemy-aws.run.ts",
+    "inspector:cloudflare": "vpx scripts/cloudflare/inspector.ts",
+    "inspector:aws": "vpx scripts/aws/inspector.ts",
+    "mail:cloudflare": "vpx scripts/cloudflare/mail.ts",
+    "mail:aws": "vpx scripts/aws/mail.ts",
+    "diagrams": "vpx scripts/diagrams.ts"
   },
   "dependencies": {
+    "@alchemy.run/aws": "2.0.0-beta.88",
     "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@distilled.cloud/aws": "1.0.0-rc.23",
     "@effect/platform-bun": "^4.2.1",
     "@effect/platform-node": "^4.2.1",
+    "@effect/sql-pg": "^4.2.1",
     "alchemy": "2.0.0-beta.88",
     "effect": "^4.2.1",
+    "html-to-text": "^10.0.1",
+    "pg": "^8.23.1",
     "postal-mime": "^4.2.1"
   },
   "devDependencies": {
     "@alchemy.run/test": "2.0.0-beta.88",
     "@cloudflare/oxlint-config": "^0.2.0",
     "@effect/vitest": "~4.2.1",
+    "@types/html-to-text": "^9.0.4",
     "tsrs": "7.1.0-rc.1",
     "vite": "catalog:",
     "vite-plus": "catalog:"
