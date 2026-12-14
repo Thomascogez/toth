@@ -1,6 +1,7 @@
 /* oxlint-disable import/max-dependencies */
 import type { Target } from "#test/support/deployment";
 import { attachmentDownloadUrl } from "./attachment-download-url";
+import { attachmentUploadUrl } from "./attachment-upload-url";
 import { inboundMail } from "./inbound-mail";
 import { inboxCreate } from "./inbox-create";
 import { inboxList } from "./inbox-list";
@@ -21,5 +22,6 @@ export const runAllSuites = (target: Target) => {
   messageReply(target);
   threadList(target);
   attachmentDownloadUrl(target);
+  attachmentUploadUrl(target);
   inboundMail(target);
 };

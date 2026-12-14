@@ -1,7 +1,8 @@
 import { Effect } from "effect";
 import type { McpClient } from "effect/ai";
+import { HttpClient, HttpClientRequest } from "effect/http";
 
-import { InboxCreate, MessageList } from "#/mcp/tools";
+import { AttachmentUploadUrl, InboxCreate, MessageList } from "#/mcp/tools";
 import type { Inbox } from "#/models/inbox";
 import type { Deliver } from "./deployment";
 import { call } from "./mcp";
@@ -22,7 +23,7 @@ export interface Mail extends Omit<Message, "from" | "to"> {
   readonly from?: string;
 }
 
-/** The newest 100 messages of `inbox`, a page's most: tests keep their inboxes smaller. */
+/** The newest 100 messages of `inbox`, a page's most: the one a delivery adds is among them. */
 const newestOf = (client: McpClient.McpClient, inbox: Inbox) =>
   call(client, MessageList, { inboxId: inbox.id, limit: 100 }).pipe(
     Effect.map((page) => page.messages),
@@ -56,8 +57,8 @@ export const receive = Effect.fn("receive")(function* (
 });
 
 /**
- * The subjects of `inbox`'s messages grouped by the thread they are in now,
- * each group and the groups sorted: what threading tests compare.
+ * The subjects of `inbox`'s messages, at most 100, grouped by the thread they
+ * are in now, each group and the groups sorted: what threading tests compare.
  */
 export const threadsOf = Effect.fn("threadsOf")(function* (
   client: McpClient.McpClient,
@@ -73,3 +74,61 @@ export const threadsOf = Effect.fn("threadsOf")(function* (
     .map((group) => group.toSorted())
     .toSorted((first, second) => first.join().localeCompare(second.join()));
 });
+
+export interface File {
+  readonly mimeType: string;
+  readonly content: Uint8Array | string;
+}
+
+const bytesOf = (content: Uint8Array | string) =>
+  typeof content === "string" ? new TextEncoder().encode(content) : content;
+
+/**
+ * Uploads `file` for `inbox` as an agent does, through a URL
+ * attachment_upload_url signs, and returns its upload id. Dies unless the
+ * storage behind the URL takes it.
+ */
+export const upload = Effect.fn("upload")(function* (
+  client: McpClient.McpClient,
+  inbox: Inbox,
+  file: File,
+) {
+  const { uploadId, url } = yield* call(client, AttachmentUploadUrl, {
+    inboxId: inbox.id,
+    mimeType: file.mimeType,
+  });
+  const response = yield* HttpClient.execute(
+    HttpClientRequest.put(url).pipe(
+      HttpClientRequest.bodyUint8Array(bytesOf(file.content), file.mimeType),
+    ),
+  );
+  if (response.status < 200 || response.status >= 300) {
+    return yield* Effect.die(
+      new Error(`The upload URL answered ${response.status}: ${yield* response.text}`),
+    );
+  }
+  return uploadId;
+});
+
+export const downloaded = (url: string) =>
+  HttpClient.get(url).pipe(
+    Effect.flatMap((response) => response.arrayBuffer),
+    Effect.map((buffer) => new Uint8Array(buffer)),
+  );
+
+/** How far a deployment's clock, such as a container's, may run from the tests', in seconds. */
+export const clockLeeway = 5;
+
+/**
+ * The seconds the signed link `url` stays valid from `now`. R2 and S3 presign
+ * with SigV4, whose `X-Amz-Expires` states that lifetime. CloudFront's signed
+ * URLs carry the time they expire instead, `Expires`, in seconds since the
+ * epoch: their lifetime is that time less `now` in whole seconds.
+ */
+export const lifetimeOf = (url: string, now: Date): number => {
+  const params = new URL(url).searchParams;
+  const amzExpires = params.get("X-Amz-Expires");
+  return amzExpires === null
+    ? Number(params.get("Expires") ?? Number.NaN) - Math.floor(now.getTime() / 1000)
+    : Number(amzExpires);
+};

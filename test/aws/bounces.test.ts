@@ -12,7 +12,7 @@ const rejected = [
   new RecipientRejected({ recipient: "bad@elsewhere.org", reason: "Not a domain inboxes are on" }),
 ];
 
-/** A bounce from `mailer-daemon` at the sending domain, the mail zone being another domain. */
+/** Settings whose mail zone and sending domain differ, so a test sees which one a bounce comes from. */
 const settings = (more: Record<string, string> = {}) =>
   ConfigProvider.layer(
     ConfigProvider.fromUnknown({

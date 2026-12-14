@@ -3,7 +3,7 @@ import { Effect, Schema } from "effect";
 
 import { MessageList, MessageSetRead } from "#/mcp/tools";
 import type { Target } from "#test/support/deployment";
-import { addressOf, createInbox, receive } from "#test/support/fixtures";
+import { addressOf, clockLeeway, createInbox, receive } from "#test/support/fixtures";
 import { call, callFailure, callRaw } from "#test/support/mcp";
 import { testRefusals } from "#test/support/refusals";
 import { WireSummary, fromWire } from "#test/support/wire";
@@ -37,8 +37,12 @@ export const messageList = ({ test, connect }: Target) =>
           read: false,
         });
         expect(page.nextCursor).toBeNull();
-        expect(page.messages[0]?.receivedAt.getTime()).toBeGreaterThanOrEqual(before - 1000);
-        expect(page.messages[0]?.receivedAt.getTime()).toBeLessThanOrEqual(Date.now() + 1000);
+        expect(page.messages[0]?.receivedAt.getTime()).toBeGreaterThanOrEqual(
+          before - clockLeeway * 1000,
+        );
+        expect(page.messages[0]?.receivedAt.getTime()).toBeLessThanOrEqual(
+          Date.now() + clockLeeway * 1000,
+        );
       }),
     );
 

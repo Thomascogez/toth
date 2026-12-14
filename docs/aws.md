@@ -97,3 +97,9 @@ subdomain, and take the experimental mark off once it passes:
   an attachment, are refused.
 - Sending from an inbox with a long non-ASCII name: the From header is
   accepted and displays correctly.
+- An upload link works for its whole lifetime, up to an hour: it is signed with
+  the Lambda's temporary credentials, which may expire before it does.
+- A message with an uploaded file arrives with the file intact, and S3's
+  lifecycle rule deletes an upload no message sent at least a day later.
+- SES refuses the extensions toth refuses, and no others: toth's list is the
+  one SES documents. Try one of each.

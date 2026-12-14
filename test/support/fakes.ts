@@ -52,7 +52,15 @@ export const fakeServices = (world: FakeWorld = {}) => {
     ),
     Layer.succeed(
       AttachmentStorage,
-      AttachmentStorage.of({ put: unused, downloadUrl: unused, ...world.attachments }),
+      AttachmentStorage.of({
+        put: unused,
+        downloadUrl: unused,
+        uploadUrl: unused,
+        stat: unused,
+        read: unused,
+        remove: unused,
+        ...world.attachments,
+      }),
     ),
     Layer.succeed(
       MessageStorage,

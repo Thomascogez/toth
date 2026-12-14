@@ -52,5 +52,7 @@ export const TothHandlers = Effect.gen(function* () {
         Effect.flatMap((attachment) => files.downloadUrl(attachment, expiresIn)),
         Effect.map((url) => ({ url })),
       ),
+    attachment_upload_url: ({ inboxId, mimeType, expiresIn }) =>
+      outbox.uploadUrl(inboxId, mimeType, expiresIn),
   });
 });

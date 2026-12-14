@@ -9,7 +9,6 @@ export class MailAddress extends Schema.Class<MailAddress>("MailAddress")({
   name: Schema.NullOr(Schema.String),
 }) {}
 
-/** A mailbox; an empty display name is none. */
 export const mailAddress = (address: string, displayName: string | null) =>
   new MailAddress({ address, name: displayName === "" ? null : displayName });
 
@@ -35,7 +34,7 @@ export class MailSummary extends Schema.Class<MailSummary>("MailSummary")({
   read: Schema.Boolean,
   /** Its Message-ID header, without angle brackets; null when it has none. */
   internetMessageId: Schema.NullOr(Schema.String),
-  /** By file name. */
+  /** In `attachmentOrder`. */
   attachments: Schema.Array(AttachmentMeta),
 }) {}
 

@@ -45,15 +45,27 @@ guide doesn't cover, search through the source code in `node_modules/effect/src`
 Ports and adapters. `src/services/` declares each port as a `Context.Service`
 with its tagged errors; `src/infra/<platform>/` implements them. MCP tools
 (`src/mcp/`: what agents see in `tools.ts`, what runs in `handlers.ts`),
-inbound mail handling (`src/ingest/`) and sending (`src/outbound/`, the
-`Outbox` service) depend on services only, so every platform shares them. They decide what gets stored and
-sent (ids, received time, snippet, page size, attachment keys, recipients and
+inbound mail handling (`src/ingest/`), sending (`src/outbound/`, the
+`Outbox` service) and storing a message with its files (`src/mailbox/`) depend
+on services only, so every platform shares them. They decide what gets stored and
+sent (ids, received time, snippet, page size, storage keys, recipients and
 reply headers) and adapters only store or send it, so platforms cannot
 disagree on those rules. Name no field of a tool's failure `message`:
 Effect's MCP server would send agents that text alone, without the failure's
 tag and other fields. The MCP server (`src/mcp/server.ts`)
 answers 401 to any request its platform's `Authentication` does not admit,
 before any MCP handling, and logs the reason the adapter gave.
+
+Agents attach files by uploading them first, to a URL `attachment_upload_url`
+signs, under `uploadsPrefix` in the attachments bucket. `src/services/attachment-storage.ts`
+lays out the bucket's keys, which only the core builds, and how long uploads
+last, which each bucket's lifecycle rule applies. `src/services/mail-sender.ts` holds what every mail
+service sends (`maxAttachments`, `maxAttachmentBytes`, `refusedExtension` and
+the name and type lengths SES takes): the tools' parameters bound the count and
+lengths, and the Outbox checks the rest on every platform before sending. Inbound mail and the
+Outbox both store a message, with its files as attachments, through
+`MailStore` (`src/mailbox/store-mail.ts`); the Outbox then deletes the uploads
+it sent.
 
 In `src/infra/cloudflare/`:
 
@@ -120,7 +132,8 @@ a `Target` (`test/support/deployment.ts`): a way to declare a case, and a
 the domains it receives at and sends from. Each provider has one test file
 that runs every suite against its harness. Rules no tool shows, such as the
 headers a reply carries, have unit tests next to the folder they test
-(`test/ingest/`, `test/outbound/`, `test/cloudflare/`, `test/aws/`). What no deployment can
+(`test/ingest/`, `test/outbound/`, `test/models/`, `test/services/`,
+`test/cloudflare/`, `test/aws/`). What no deployment can
 make happen, such as the mail service refusing a message, is tested against
 the MCP server in process (`test/mcp/`), on the in-memory services of
 `test/support/fakes.ts`, which the outbox's tests use too.
