@@ -15,7 +15,6 @@ const WebCrypto = Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layer
 const bearer = (keyPair: Jwk.KeyPair, claims: Partial<Parameters<typeof cognitoBearer>[1]> = {}) =>
   cognitoBearer(keyPair, { iss: issuer, client_id: "program", ...claims });
 
-/** A pool's signing key, which the adapter trusts. */
 const poolKeyPair = Jwk.generateKeyPair({ algorithm: "RS256", kid: "pool" });
 
 const withAuthentication = <A, E>(

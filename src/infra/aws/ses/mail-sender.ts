@@ -45,7 +45,10 @@ const CHARSET = "UTF-8";
 
 const text = (data: string) => ({ Data: data, Charset: CHARSET });
 
-/** The request that sends `mail`: a simple message, which SES builds the MIME of. */
+/**
+ * The request that sends `mail`: a simple message, which SES builds the MIME
+ * of, files included.
+ */
 export const sendEmailRequest = (mail: OutgoingMail): SendEmailRequest => {
   const destination: Destination = { ToAddresses: [...mail.to] };
   if (mail.cc.length > 0) {
@@ -65,6 +68,16 @@ export const sendEmailRequest = (mail: OutgoingMail): SendEmailRequest => {
   const headers = threadingHeaders(mail, HEADER_LIMIT);
   if (headers.length > 0) {
     message.Headers = headers.map((header) => ({ Name: header.name, Value: header.value }));
+  }
+  if (mail.attachments.length > 0) {
+    // SES would encode a file as 7-bit text unless told otherwise.
+    message.Attachments = mail.attachments.map((attachment) => ({
+      FileName: attachment.filename,
+      ContentType: attachment.mimeType,
+      ContentDisposition: "ATTACHMENT",
+      ContentTransferEncoding: "BASE64",
+      RawContent: attachment.content,
+    }));
   }
   return {
     FromEmailAddress: mailbox(mail.from),

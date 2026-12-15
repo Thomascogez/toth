@@ -3,7 +3,7 @@ import { Effect } from "effect";
 
 import { InboxCreate } from "#/mcp/tools";
 import type { Target } from "#test/support/deployment";
-import { freshUsername } from "#test/support/fixtures";
+import { clockLeeway, freshUsername } from "#test/support/fixtures";
 import { call, callFailure, callInvalid, callRaw } from "#test/support/mcp";
 import { testRefusals } from "#test/support/refusals";
 import { WireInbox, fromWire } from "#test/support/wire";
@@ -28,8 +28,8 @@ export const inboxCreate = ({ test, connect }: Target) =>
         });
 
         expect(inbox).toMatchObject({ domain: mailDomain, username, name: "Support" });
-        expect(inbox.createdAt.getTime()).toBeGreaterThanOrEqual(before - 1000);
-        expect(inbox.createdAt.getTime()).toBeLessThanOrEqual(Date.now() + 1000);
+        expect(inbox.createdAt.getTime()).toBeGreaterThanOrEqual(before - clockLeeway * 1000);
+        expect(inbox.createdAt.getTime()).toBeLessThanOrEqual(Date.now() + clockLeeway * 1000);
       }),
     );
 

@@ -34,6 +34,14 @@ export const cloudflareMessage = (mail: OutgoingMail): Cloudflare.Email.SendEmai
   if (mail.html !== null) {
     message.html = mail.html;
   }
+  if (mail.attachments.length > 0) {
+    message.attachments = mail.attachments.map((attachment) => ({
+      disposition: "attachment",
+      filename: attachment.filename,
+      type: attachment.mimeType,
+      content: attachment.content,
+    }));
+  }
   const headers = threadingHeaders(mail, HEADER_LIMIT);
   if (headers.length > 0) {
     message.headers = Object.fromEntries(headers.map((header) => [header.name, header.value]));

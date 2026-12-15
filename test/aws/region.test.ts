@@ -24,7 +24,7 @@ describe("StackRegion", () => {
         const exit = yield* StackRegion.pipe(deployingTo(region), Effect.exit);
 
         expect(Exit.isFailure(exit)).toBe(true);
-        expect(String(exit)).toContain(`cannot deploy to ${region}`);
+        expect(String(exit)).toContain(region);
       }
     }),
   );

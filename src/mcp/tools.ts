@@ -4,9 +4,23 @@ import { Tool, Toolkit } from "effect/ai";
 import { Inbox, Username } from "#/models/inbox";
 import { Mail, MailPage, MailSummary } from "#/models/mail";
 import { ThreadCursor, ThreadPage } from "#/models/thread";
-import { MailNotStored, NoReplyAddress } from "#/outbound/outbox";
+import {
+  AttachmentTypeRefused,
+  AttachmentsTooLarge,
+  MailNotStored,
+  NoReplyAddress,
+  UploadId,
+  UploadNotFound,
+} from "#/outbound/outbox";
+import { uploadLifetimeDays } from "#/services/attachment-storage";
 import { InboxAlreadyExists, InboxNotFound } from "#/services/inbox-storage";
-import { MailSendFailed } from "#/services/mail-sender";
+import {
+  MailSendFailed,
+  maxAttachmentBytes,
+  maxAttachments,
+  maxFilenameLength,
+  maxMediaTypeLength,
+} from "#/services/mail-sender";
 import { AttachmentNotFound, MessageNotFound, ThreadNotFound } from "#/services/message-storage";
 
 const defaultPageSize = 20;
@@ -103,6 +117,27 @@ const Recipients = Schema.Array(EmailAddress).pipe(
 
 const Body = Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null)));
 
+const Filename = Schema.String.check(
+  Schema.isMaxLength(maxFilenameLength),
+  Schema.isPattern(/^[^\p{Cc}/\\]+$/u, {
+    message: "Expected a file name, without slashes or control characters",
+  }),
+);
+
+const Attachments = Schema.Array(
+  Schema.Struct({
+    uploadId: UploadId,
+    filename: Filename.annotate({ description: "The name recipients see, with its extension." }),
+  }),
+)
+  .check(Schema.isMaxLength(maxAttachments))
+  .annotate({
+    description: `Files to attach, each uploaded first through attachment_upload_url: at most ${maxAttachments}, of ${maxAttachmentBytes / 1024 / 1024} MiB together, none with an extension SES refuses, such as .exe or .js.`,
+  })
+  .pipe(Schema.withDecodingDefaultKey(Effect.succeed([])));
+
+const attachmentFailures = [UploadNotFound, AttachmentsTooLarge, AttachmentTypeRefused] as const;
+
 const hasBody = Schema.makeFilter<{ readonly text: string | null; readonly html: string | null }>(
   (message) => message.text !== null || message.html !== null || "Expected text, html or both",
 );
@@ -120,9 +155,10 @@ export const MessageSend = Tool.make("message_send", {
     subject: Schema.String,
     text: Body,
     html: Body,
+    attachments: Attachments,
   }).check(hasBody),
   success: Mail,
-  failure: Schema.Union([InboxNotFound, MailSendFailed, MailNotStored]),
+  failure: Schema.Union([InboxNotFound, MailSendFailed, MailNotStored, ...attachmentFailures]),
 });
 
 export const MessageReply = Tool.make("message_reply", {
@@ -134,6 +170,7 @@ export const MessageReply = Tool.make("message_reply", {
     bcc: Recipients,
     text: Body,
     html: Body,
+    attachments: Attachments,
   }).check(hasBody),
   success: Mail,
   failure: Schema.Union([
@@ -142,12 +179,21 @@ export const MessageReply = Tool.make("message_reply", {
     NoReplyAddress,
     MailSendFailed,
     MailNotStored,
+    ...attachmentFailures,
   ]),
 });
 
 const defaultExpiresIn = 900;
+
+const ExpiresIn = (max: number) =>
+  Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: max }))
+    .annotate({
+      description: `Seconds the URL stays valid: ${defaultExpiresIn} when omitted, at most ${max}.`,
+    })
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultExpiresIn)));
+
 /** The longest an R2 presigned URL lives: 7 days. */
-const maxExpiresIn = 604_800;
+const maxDownloadExpiresIn = 604_800;
 
 export const AttachmentDownloadUrl = Tool.make("attachment_download_url", {
   description: "Mint a short-lived presigned URL to download one attachment.",
@@ -155,14 +201,35 @@ export const AttachmentDownloadUrl = Tool.make("attachment_download_url", {
     inboxId: Schema.String,
     messageId: Schema.String,
     attachmentId: Schema.String,
-    expiresIn: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxExpiresIn }))
-      .annotate({
-        description: `Seconds the URL stays valid: ${defaultExpiresIn} when omitted, at most ${maxExpiresIn}.`,
-      })
-      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultExpiresIn))),
+    expiresIn: ExpiresIn(maxDownloadExpiresIn),
   }),
   success: Schema.Struct({ url: Schema.String }),
   failure: Schema.Union([InboxNotFound, AttachmentNotFound]),
+});
+
+/**
+ * An hour: S3 signs upload URLs with the Lambda's temporary credentials,
+ * which may expire before a longer URL does (docs/aws.md).
+ */
+const maxUploadExpiresIn = 3600;
+
+/** A media type as Content-Type names it, without parameters. */
+const MediaType = Schema.String.check(
+  Schema.isMaxLength(maxMediaTypeLength),
+  Schema.isPattern(/^[\w!#$&^.+-]+\/[\w!#$&^.+-]+$/u, {
+    message: "Expected a media type, like application/pdf",
+  }),
+);
+
+export const AttachmentUploadUrl = Tool.make("attachment_upload_url", {
+  description: `Mint a presigned URL to upload one file to attach to message_send or message_reply. PUT the file's bytes to url, with a Content-Type header of exactly mimeType, before the URL expires. Then give uploadId, with the file's name, in the message's attachments. Sending the message deletes the upload; an upload no message sends is kept at least ${uploadLifetimeDays * 24} hours, then deleted.`,
+  parameters: Schema.Struct({
+    inboxId: Schema.String,
+    mimeType: MediaType.annotate({ description: "The file's media type, like application/pdf." }),
+    expiresIn: ExpiresIn(maxUploadExpiresIn),
+  }),
+  success: Schema.Struct({ uploadId: Schema.String, url: Schema.String }),
+  failure: InboxNotFound,
 });
 
 export const TothToolkit = Toolkit.make(
@@ -175,4 +242,5 @@ export const TothToolkit = Toolkit.make(
   MessageSend,
   MessageReply,
   AttachmentDownloadUrl,
+  AttachmentUploadUrl,
 );

@@ -46,10 +46,7 @@ export const warmUp = (url: URL) =>
     Effect.asVoid,
   );
 
-/**
- * What AWS clients in this process need to call floci, as the harness calls
- * it for what SES would do: its gateway, and the dummy credentials it takes.
- */
+/** What AWS clients in this process need to call floci: its gateway, and the dummy credentials it takes. */
 export const flociClients = Layer.mergeAll(Endpoint.of(flociEndpoint), Credentials.mock);
 
 const createdUsername = (message: McpSchema.JsonRpcRequest) => {

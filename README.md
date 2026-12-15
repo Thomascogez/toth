@@ -44,9 +44,17 @@
 | `message_list`            | List an inbox's messages, received and sent, newest first, by thread or unread.    |
 | `message_get`             | Read a message: its text and HTML bodies and its attachments' names and sizes.     |
 | `message_set_read`        | Mark a message read or unread.                                                     |
-| `message_send`            | Send a new message from an inbox, starting a thread.                               |
-| `message_reply`           | Reply to a message in its thread: to its Reply-To, else its sender.                |
+| `message_send`            | Send a new message from an inbox, starting a thread, with any files you uploaded.  |
+| `message_reply`           | Reply to a message in its thread, to its Reply-To or else its sender.              |
 | `attachment_download_url` | Get a download link for an attachment, valid for 15 minutes unless you ask longer. |
+| `attachment_upload_url`   | Get a link to upload a file to attach to a message you send or reply.              |
+
+To attach a file, an agent gets a link from `attachment_upload_url`, uploads
+the file to it with a `PUT`, then names the upload in `message_send` or
+`message_reply`. A message carries at most 32 files, 18 MiB together, and none
+whose extension SES refuses (such as `.exe`, `.js` or `.bat`), on either
+platform. Sending deletes the upload, and an upload no message sends is kept
+at least a day, then deleted.
 
 ## How it works
 
@@ -59,7 +67,7 @@ platform's services differ.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-cloudflare-dark.svg">
-    <img src="assets/architecture-cloudflare.svg" alt="toth on Cloudflare. An AI agent calls the Worker through Access. Email Routing hands the Worker every message for the domain. The Worker stores inboxes in D1, messages in a Durable Object per inbox and attachments in R2, and sends through Email Sending. Agents download attachments from R2 with presigned links." width="800">
+    <img src="assets/architecture-cloudflare.svg" alt="toth on Cloudflare. An AI agent calls the Worker through Access. Email Routing hands the Worker every message for the domain. The Worker stores inboxes in D1, messages in a Durable Object per inbox and attachments in R2, and sends through Email Sending. Agents upload files to send and download attachments with presigned R2 links." width="800">
   </picture>
 </p>
 
@@ -67,15 +75,15 @@ Access answers every request it does not admit, so only people who signed in
 and programs with a service token reach the Worker. Email Routing hands the
 Worker each message for the domain: the Worker looks the address up in D1,
 rejects mail for an address with no inbox, and stores the message in that
-inbox's Durable Object and its attachments in R2. Download links are presigned
-R2 URLs.
+inbox's Durable Object and its attachments in R2. Upload and download links are
+presigned R2 URLs.
 
 ### On AWS
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-aws-dark.svg">
-    <img src="assets/architecture-aws.svg" alt="toth on AWS. An AI agent gets a token from Cognito and calls the Lambda. SES receives mail for the zone that Route 53 hosts: its receipt rule stores each message in S3 Inbound, then invokes the Lambda, which stores messages in Aurora DSQL and attachments in S3, keeps events that failed every retry in SQS, and sends through SES. Agents download attachments through CloudFront signed links." width="840">
+    <img src="assets/architecture-aws.svg" alt="toth on AWS. An AI agent gets a token from Cognito and calls the Lambda. SES receives mail for the zone that Route 53 hosts: its receipt rule stores each message in S3 Inbound, then invokes the Lambda, which stores messages in Aurora DSQL and attachments in S3, keeps events that failed every retry in SQS, and sends through SES. Agents upload files to send to S3 with presigned links, and download attachments through CloudFront signed links." width="840">
   </picture>
 </p>
 
@@ -85,7 +93,8 @@ SES stores each message it receives in S3, then invokes the Lambda with the
 envelope recipients. The Lambda reads the raw message, stores it in Aurora DSQL
 and its attachments in S3, and bounces mail for an address with no inbox. An
 event that fails every retry waits in SQS for as long as its raw message is
-kept, so it can be replayed. Download links are CloudFront signed URLs.
+kept, so it can be replayed. Download links are CloudFront signed URLs, and
+upload links presigned S3 URLs.
 
 ## Installation
 
@@ -164,7 +173,7 @@ Deploying:
 
 A new AWS account sends only to verified addresses until you ask for SES
 production access. Beyond the hosted zone, about $0.50 a month, everything
-bills by use. [docs/aws.md](docs/aws.md) covers bounces, replaying failed
+bills by use; SES also charges $0.12 per GB of attachments sent. [docs/aws.md](docs/aws.md) covers bounces, replaying failed
 receipts and the stack's secrets.
 
 </details>

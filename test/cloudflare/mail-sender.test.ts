@@ -16,6 +16,7 @@ const outgoing = (mail: Partial<OutgoingMail> = {}): OutgoingMail => ({
   html: null,
   inReplyTo: null,
   references: [],
+  attachments: [],
   ...mail,
 });
 
@@ -67,9 +68,9 @@ describe("Cloudflare Email Sending", () => {
     const message = cloudflareMessage(outgoing());
 
     expect(message).toMatchObject({ text: "Hello." });
-    expect(message).not.toHaveProperty("html");
-    expect(message).not.toHaveProperty("cc");
-    expect(message).not.toHaveProperty("bcc");
+    expect(message.html).toBeUndefined();
+    expect(message.cc).toBeUndefined();
+    expect(message.bcc).toBeUndefined();
   });
 
   it("should name the message it answers in In-Reply-To and References", () => {
@@ -84,7 +85,7 @@ describe("Cloudflare Email Sending", () => {
   });
 
   it("should send no headers on a new message", () => {
-    expect(cloudflareMessage(outgoing())).not.toHaveProperty("headers");
+    expect(cloudflareMessage(outgoing()).headers).toBeUndefined();
   });
 
   it("should keep References within Cloudflare's 2,048 bytes, keeping the first and latest ids", () => {
@@ -97,6 +98,32 @@ describe("Cloudflare Email Sending", () => {
     const value = String(headers?.["References"]);
     expect(new TextEncoder().encode(value).byteLength).toBeLessThanOrEqual(2048);
     expect(value).toMatch(/^<0@example\.org> .*<199@example\.org>$/u);
+  });
+
+  it("should attach each file as a download, with its name, type and bytes", () => {
+    const pdf = Uint8Array.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff]);
+    const message = cloudflareMessage(
+      outgoing({
+        attachments: [
+          { filename: "report.pdf", mimeType: "application/pdf", content: pdf },
+          { filename: "notes.txt", mimeType: "text/plain", content: Uint8Array.from([0x68]) },
+        ],
+      }),
+    );
+
+    expect(message.attachments).toEqual([
+      { disposition: "attachment", filename: "report.pdf", type: "application/pdf", content: pdf },
+      {
+        disposition: "attachment",
+        filename: "notes.txt",
+        type: "text/plain",
+        content: Uint8Array.from([0x68]),
+      },
+    ]);
+  });
+
+  it("should attach nothing to a message without files", () => {
+    expect(cloudflareMessage(outgoing()).attachments).toBeUndefined();
   });
 
   it("should report Cloudflare's error code", () => {

@@ -9,7 +9,7 @@ const teamDomain = "toth.test";
 const WebCrypto = Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto));
 
 /**
- * Headers carrying a token like the one the Access team at `teamDomain` signs
+ * Headers carrying a token like the one the Access team at `team` signs
  * for a request it lets through to a local Worker, valid for an hour.
  */
 export const accessHeaders = (keyPair: Jwk.KeyPair, team: string) =>

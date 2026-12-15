@@ -3,7 +3,7 @@ import { Effect } from "effect";
 
 import { MessageReply, MessageSend } from "#/mcp/tools";
 import type { Target } from "#test/support/deployment";
-import { createInbox, receive, threadsOf } from "#test/support/fixtures";
+import { createInbox, receive, threadsOf, upload } from "#test/support/fixtures";
 import { call, callFailure, callInvalid } from "#test/support/mcp";
 import { testRefusals } from "#test/support/refusals";
 
@@ -139,6 +139,34 @@ export const messageReply = ({ test, connect }: Target) =>
         });
 
         expect(reply.threadId).toBe(received.threadId);
+      }),
+    );
+
+    test(
+      "should reply with an uploaded file as its attachment",
+      Effect.gen(function* () {
+        const { client, deliver } = yield* connect;
+        const inbox = yield* createInbox(client, "reply-file");
+        const received = yield* receive(client, deliver, inbox, {
+          subject: "Invoice?",
+          text: "Could you send it?",
+        });
+        const uploadId = yield* upload(client, inbox, {
+          mimeType: "application/pdf",
+          content: "%PDF-1.7",
+        });
+
+        const reply = yield* call(client, MessageReply, {
+          inboxId: inbox.id,
+          messageId: received.id,
+          text: "Here it is.",
+          attachments: [{ uploadId, filename: "invoice.pdf" }],
+        });
+
+        expect(reply.threadId).toBe(received.threadId);
+        expect(reply.attachments).toMatchObject([
+          { filename: "invoice.pdf", mimeType: "application/pdf", size: 8 },
+        ]);
       }),
     );
 

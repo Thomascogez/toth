@@ -5,23 +5,9 @@ import { HttpClient } from "effect/http";
 import { AttachmentDownloadUrl } from "#/mcp/tools";
 import type { AttachmentMeta } from "#/models/attachment";
 import type { Target } from "#test/support/deployment";
-import { createInbox, receive } from "#test/support/fixtures";
+import { clockLeeway, createInbox, downloaded, lifetimeOf, receive } from "#test/support/fixtures";
 import { call, callFailure, callInvalid } from "#test/support/mcp";
 import { testRefusals } from "#test/support/refusals";
-
-/**
- * The seconds the signed link `url` stays valid from `now`. R2 presigns
- * with SigV4, whose `X-Amz-Expires` states that lifetime. CloudFront's signed
- * URLs carry the time they expire instead, `Expires`, in seconds since the
- * epoch: their lifetime is that time less `now` in whole seconds.
- */
-const lifetimeOf = (url: string, now: Date): number => {
-  const params = new URL(url).searchParams;
-  const amzExpires = params.get("X-Amz-Expires");
-  return amzExpires === null
-    ? Number(params.get("Expires") ?? Number.NaN) - Math.floor(now.getTime() / 1000)
-    : Number(amzExpires);
-};
 
 /**
  * The names a Content-Disposition gives its file: `filename`, unquoted, which
@@ -159,9 +145,9 @@ export const attachmentDownloadUrl = ({ test, connect }: Target) =>
           messageId: summary.id,
           attachmentId: attachment.id,
         });
-        const download = yield* HttpClient.get(downloadUrl);
+        const content = yield* downloaded(downloadUrl);
 
-        expect(new Uint8Array(yield* download.arrayBuffer)).toEqual(bytes);
+        expect(content).toEqual(bytes);
       }),
     );
 
@@ -213,10 +199,11 @@ export const attachmentDownloadUrl = ({ test, connect }: Target) =>
         const byDefault = yield* call(client, AttachmentDownloadUrl, ids);
         const asked = yield* call(client, AttachmentDownloadUrl, { ...ids, expiresIn: 60 });
 
-        expect(lifetimeOf(byDefault.url, new Date())).toBeGreaterThanOrEqual(895);
-        expect(lifetimeOf(byDefault.url, new Date())).toBeLessThanOrEqual(900);
-        expect(lifetimeOf(asked.url, new Date())).toBeGreaterThanOrEqual(55);
-        expect(lifetimeOf(asked.url, new Date())).toBeLessThanOrEqual(60);
+        // A CloudFront link expires by the deployment's clock, and the calls take a few seconds.
+        expect(lifetimeOf(byDefault.url, new Date())).toBeGreaterThanOrEqual(895 - clockLeeway);
+        expect(lifetimeOf(byDefault.url, new Date())).toBeLessThanOrEqual(900 + clockLeeway);
+        expect(lifetimeOf(asked.url, new Date())).toBeGreaterThanOrEqual(55 - clockLeeway);
+        expect(lifetimeOf(asked.url, new Date())).toBeLessThanOrEqual(60 + clockLeeway);
       }),
     );
 

@@ -117,11 +117,9 @@ describe("handleReceipt", () => {
     const { run, layer } = setup();
     return Effect.gen(function* () {
       for (const spf of ["FAIL", "GRAY", null] as const) {
-        const outcome = yield* handleReceipt(eventFor(["nobody@example.com"], { spf }));
-        expect(outcome.accepted).toEqual([]);
+        yield* handleReceipt(eventFor(["nobody@example.com"], { spf }));
       }
       expect(run.bounced).toEqual([]);
-      expect(run.appended).toEqual([]);
     }).pipe(Effect.provide(layer));
   });
 

@@ -20,6 +20,7 @@ const outgoing = (mail: Partial<OutgoingMail> = {}): OutgoingMail => ({
   html: null,
   inReplyTo: null,
   references: [],
+  attachments: [],
   ...mail,
 });
 
@@ -111,7 +112,7 @@ describe("sendEmailRequest", () => {
   it("should send no threading headers for a new conversation", () => {
     const request = sendEmailRequest(outgoing());
 
-    expect(request.Content?.Simple).not.toHaveProperty("Headers");
+    expect(request.Content?.Simple?.Headers).toBeUndefined();
   });
 
   it("should keep a long conversation's References within SES's limit, first and latest ids kept", () => {
@@ -125,6 +126,30 @@ describe("sendEmailRequest", () => {
     expect(value?.length).toBeLessThanOrEqual(986);
     expect(value?.startsWith("<0@example.org> ")).toBe(true);
     expect(value?.endsWith("<99@example.org>")).toBe(true);
+  });
+
+  // SES encodes a file as 7-bit text unless told otherwise, which binary bytes are not.
+  it("should attach each file as a base64-encoded download, with its name and type", () => {
+    const pdf = Uint8Array.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff]);
+    const request = sendEmailRequest(
+      outgoing({
+        attachments: [{ filename: "report.pdf", mimeType: "application/pdf", content: pdf }],
+      }),
+    );
+
+    expect(request.Content.Simple?.Attachments).toEqual([
+      {
+        FileName: "report.pdf",
+        ContentType: "application/pdf",
+        ContentDisposition: "ATTACHMENT",
+        ContentTransferEncoding: "BASE64",
+        RawContent: pdf,
+      },
+    ]);
+  });
+
+  it("should attach nothing to a message without files", () => {
+    expect(sendEmailRequest(outgoing()).Content.Simple?.Attachments).toBeUndefined();
   });
 
   it("should send text, HTML or both as the message has them", () => {

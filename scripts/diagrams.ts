@@ -180,7 +180,7 @@ const cloudflare: Diagram = {
     box("service", 390, 140, 160, "Email Routing", "the whole domain"),
     box("compute", 250, 244, 200, "Worker", "MCP + email handler"),
     box("service", 565, 244, 150, "Email Sending", "sending domain"),
-    box("store", 64, 358, 130, "R2", "attachments"),
+    box("store", 64, 358, 130, "R2", "files, uploads"),
     box("store", 214, 358, 150, "D1", "inbox directory"),
     box("store", 384, 358, 180, "Durable Objects", "messages, per inbox"),
     box("actor", 565, 496, 150, "Recipient", "any mail server"),
@@ -265,7 +265,7 @@ const cloudflare: Diagram = {
         [64, 384],
       ],
       dotted: true,
-      label: label("presigned link", [24, 44]),
+      label: label("presigned links", [24, 44]),
     },
   ],
 };
@@ -287,7 +287,7 @@ const aws: Diagram = {
     box("store", 480, 244, 160, "S3 Inbound", "raw mail, 7 days"),
     box("compute", 230, 348, 200, "Lambda", "MCP + receipt handler"),
     box("service", 605, 348, 150, "SES sending", "sending domain"),
-    box("store", 58, 462, 150, "S3 Attachments", "attachment bytes"),
+    box("store", 58, 462, 150, "S3 Attachments", "files, uploads"),
     box("store", 250, 462, 160, "Aurora DSQL", "inboxes, messages"),
     box("store", 440, 462, 180, "SQS FailedReceipts", "events to replay"),
     box("actor", 605, 598, 150, "Recipient", "any mail server"),
@@ -316,7 +316,15 @@ const aws: Diagram = {
         [58, 270],
       ],
       dotted: true,
-      label: label("download link", [24, 32]),
+      label: label("up/download links", [24, 32]),
+    },
+    {
+      points: [
+        [12, 270],
+        [12, 488],
+        [58, 488],
+      ],
+      dotted: true,
     },
     {
       points: [

@@ -2,12 +2,10 @@ import { Effect, Schema } from "effect";
 import PostalMime from "postal-mime";
 import type { Address } from "postal-mime";
 
-import { StoredAttachment } from "#/models/attachment";
+import { MailStore } from "#/mailbox/store-mail";
 import { recipientAddress } from "#/models/inbox";
-import { Mail, mailAddress, snippetOf, textOfHtml } from "#/models/mail";
-import { AttachmentStorage } from "#/services/attachment-storage";
+import { mailAddress, snippetOf, textOfHtml } from "#/models/mail";
 import { InboxStorage } from "#/services/inbox-storage";
-import { MessageStorage } from "#/services/message-storage";
 import { messageLinks } from "./message-links";
 
 /** No inbox takes mail for this recipient: the platform should bounce it permanently. */
@@ -64,13 +62,11 @@ const toBytes = (content: ArrayBuffer | Uint8Array | string): Uint8Array => {
  * Parse one inbound message and store it, with its attachments, in the inbox
  * its recipient names. Fails with `RecipientRejected` when no inbox matches.
  * Every other failure should reach the platform as a temporary failure, so
- * the delivery is retried: attachment bytes are stored first
- * and the message last, so a failed attempt leaves no message behind.
+ * the delivery is retried: a failed attempt leaves no message behind.
  */
 export const ingestMail = Effect.fn("ingestMail")(function* (mail: InboundMail) {
   const inboxes = yield* InboxStorage;
-  const messages = yield* MessageStorage;
-  const files = yield* AttachmentStorage;
+  const storeMail = yield* MailStore;
 
   const address = yield* recipientAddress(mail.to).pipe(
     Effect.mapError(
@@ -93,21 +89,15 @@ export const ingestMail = Effect.fn("ingestMail")(function* (mail: InboundMail) 
   const messageId = yield* idFrom(mail.deliveryId);
   const links = messageLinks(email);
 
-  const attachments = yield* Effect.forEach(email.attachments, (attachment, index) =>
-    Effect.gen(function* () {
-      const id = yield* idFrom(`${messageId}/${index}`);
-      const content = toBytes(attachment.content);
-      const stored = new StoredAttachment({
+  const files = yield* Effect.forEach(email.attachments, (attachment, index) =>
+    idFrom(`${messageId}/${index}`).pipe(
+      Effect.map((id) => ({
         id,
-        messageId,
         filename: attachment.filename ?? "attachment",
         mimeType: attachment.mimeType,
-        size: content.byteLength,
-        key: `attachments/${inbox.id}/${messageId}/${id}`,
-      });
-      yield* files.put(stored, content);
-      return stored;
-    }),
+        content: toBytes(attachment.content),
+      })),
+    ),
   );
 
   const text =
@@ -116,24 +106,28 @@ export const ingestMail = Effect.fn("ingestMail")(function* (mail: InboundMail) 
       : email.html === undefined
         ? null
         : textOfHtml(email.html);
-  const message = new Mail({
-    id: messageId,
-    inboxId: inbox.id,
-    threadId: crypto.randomUUID(),
-    direction: "received",
-    from:
-      mailboxesIn(email.from === undefined ? [] : [email.from])[0] ?? mailAddress(mail.from, null),
-    to: mailboxesIn(email.to),
-    cc: mailboxesIn(email.cc),
-    replyTo: mailboxesIn(email.replyTo),
-    subject: email.subject ?? "(no subject)",
-    snippet: snippetOf(text, email.html ?? null),
-    text,
-    html: email.html ?? null,
-    receivedAt: new Date(),
-    read: false,
-    internetMessageId: links.messageId,
-    attachments,
-  });
-  yield* messages.append(inbox, message, attachments, links.references);
+  yield* storeMail(
+    inbox,
+    {
+      id: messageId,
+      inboxId: inbox.id,
+      threadId: crypto.randomUUID(),
+      direction: "received",
+      from:
+        mailboxesIn(email.from === undefined ? [] : [email.from])[0] ??
+        mailAddress(mail.from, null),
+      to: mailboxesIn(email.to),
+      cc: mailboxesIn(email.cc),
+      replyTo: mailboxesIn(email.replyTo),
+      subject: email.subject ?? "(no subject)",
+      snippet: snippetOf(text, email.html ?? null),
+      text,
+      html: email.html ?? null,
+      receivedAt: new Date(),
+      read: false,
+      internetMessageId: links.messageId,
+    },
+    files,
+    links.references,
+  );
 });
