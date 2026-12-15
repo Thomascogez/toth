@@ -182,7 +182,9 @@ export class Outbox extends Context.Service<
       /**
        * The files of `uploads`, once every name is one mail services send,
        * every upload is in the inbox, and their bytes fit in one message
-       * together. Tools' parameters bound how many there are.
+       * together. Each is read within the bytes those before it leave, so no
+       * more than one message carries is ever held. Tools' parameters bound
+       * how many there are.
        */
       const filesOf = Effect.fn("Outbox.filesOf")(function* (
         inbox: Inbox,
@@ -194,35 +196,26 @@ export class Outbox extends Context.Service<
             return yield* new AttachmentTypeRefused({ filename, extension });
           }
         }
-        const notFound = (uploadId: string) => new UploadNotFound({ inboxId: inbox.id, uploadId });
-        const found = yield* Effect.forEach(uploads, (upload) =>
-          storage.stat(uploadKey(inbox.id, upload.uploadId)).pipe(
-            Effect.flatMap((info) =>
-              info === null
-                ? Effect.fail(notFound(upload.uploadId))
-                : Effect.succeed({
-                    ...upload,
-                    size: info.size,
-                    mimeType: info.mimeType ?? "application/octet-stream",
-                  }),
-            ),
-          ),
-        );
-        const size = found.reduce((total, upload) => total + upload.size, 0);
+        const files: Array<OutgoingAttachment> = [];
+        let size = 0;
+        for (const { uploadId, filename } of uploads) {
+          const object = yield* storage.read(
+            uploadKey(inbox.id, uploadId),
+            maxAttachmentBytes - size,
+          );
+          if (object === null) {
+            return yield* new UploadNotFound({ inboxId: inbox.id, uploadId });
+          }
+          size += object.size;
+          if (object.content !== null) {
+            const mimeType = object.mimeType ?? "application/octet-stream";
+            files.push({ filename, mimeType, content: object.content });
+          }
+        }
         if (size > maxAttachmentBytes) {
           return yield* new AttachmentsTooLarge({ size, limit: maxAttachmentBytes });
         }
-        return yield* Effect.forEach(found, ({ uploadId, filename, mimeType }) =>
-          storage
-            .read(uploadKey(inbox.id, uploadId))
-            .pipe(
-              Effect.flatMap((content) =>
-                content === null
-                  ? Effect.fail(notFound(uploadId))
-                  : Effect.succeed<OutgoingAttachment>({ filename, mimeType, content }),
-              ),
-            ),
-        );
+        return files;
       });
 
       const sendFrom = Effect.fn("Outbox.sendFrom")(function* (sending: Sending) {

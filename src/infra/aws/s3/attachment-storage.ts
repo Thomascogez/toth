@@ -17,7 +17,6 @@ export const AttachmentStorageS3 = Layer.effect(
   Effect.gen(function* () {
     const bucket = yield* AttachmentsBucket;
     const putObject = yield* S3.PutObject(bucket);
-    const headObject = yield* S3.HeadObject(bucket);
     const getObject = yield* S3.GetObject(bucket);
     const deleteObject = yield* S3.DeleteObject(bucket);
     const presignPutObject = yield* S3.PresignPutObject(bucket);
@@ -45,29 +44,27 @@ export const AttachmentStorageS3 = Layer.effect(
         }),
       uploadUrl: (key, mimeType, expiresIn) =>
         presignPutObject({ key, contentType: mimeType, expiresIn }).pipe(Effect.orDie),
-      stat: (key) =>
-        headObject({ Key: key }).pipe(
-          Effect.map(({ ContentLength, ContentType }) => ({
-            size: ContentLength ?? 0,
-            mimeType: ContentType ?? null,
-          })),
-          Effect.catchTag("NotFound", () => Effect.succeed(null)),
-          Effect.orDie,
-        ),
-      read: (key) =>
-        getObject({ Key: key }).pipe(
-          Effect.flatMap(({ Body }) =>
-            Body === undefined ? Effect.succeed(new Uint8Array()) : Stream.mkUint8Array(Body),
-          ),
-          Effect.catchTag("NoSuchKey", () => Effect.succeed(null)),
-          Effect.orDie,
-        ),
+      read: (key, maxBytes) =>
+        Effect.gen(function* () {
+          const object = yield* getObject({ Key: key }).pipe(
+            Effect.catchTag("NoSuchKey", () => Effect.succeed(null)),
+          );
+          if (object === null) {
+            return null;
+          }
+          const { Body, ContentLength: size = 0 } = object;
+          const mimeType = object.ContentType ?? null;
+          if (size > maxBytes) {
+            return { size, mimeType, content: null };
+          }
+          const content = Body === undefined ? new Uint8Array() : yield* Stream.mkUint8Array(Body);
+          return { size, mimeType, content };
+        }).pipe(Effect.orDie),
       remove: (key) => deleteObject({ Key: key }).pipe(Effect.orDie, Effect.asVoid),
     });
   }),
 ).pipe(
   Layer.provide(S3.PutObjectHttp),
-  Layer.provide(S3.HeadObjectHttp),
   Layer.provide(S3.GetObjectHttp),
   Layer.provide(S3.DeleteObjectHttp),
   Layer.provide(S3.PresignPutObjectHttp),

@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Cause, Effect } from "effect";
 
 import { StoredAttachment, attachmentOrder } from "#/models/attachment";
 import type { Inbox } from "#/models/inbox";
@@ -17,11 +17,28 @@ export interface MessageFile {
 /**
  * Stores a message in an inbox with its files as attachments, and succeeds
  * with it as stored, in the thread it joined. The files' bytes are stored
- * first and the message last, so a failure leaves no message behind.
+ * first and the message last, so a failure leaves no message behind; the
+ * files go too, unless the inbox holds the message: a failure can come after
+ * storage committed it.
  */
 export const MailStore = Effect.gen(function* () {
   const messages = yield* MessageStorage;
   const storage = yield* AttachmentStorage;
+
+  const removeUnstored = (
+    inbox: Inbox,
+    messageId: string,
+    attachments: ReadonlyArray<StoredAttachment>,
+  ) =>
+    messages.get(inbox, messageId).pipe(
+      Effect.asVoid,
+      Effect.catchTag("MessageNotFound", () =>
+        Effect.forEach(attachments, ({ key }) => storage.remove(key), { discard: true }),
+      ),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Kept the files of a message whose storing failed", Cause.pretty(cause)),
+      ),
+    );
 
   return Effect.fn("storeMail")(function* (
     inbox: Inbox,
@@ -29,17 +46,27 @@ export const MailStore = Effect.gen(function* () {
     files: ReadonlyArray<MessageFile>,
     references: ReadonlyArray<string>,
   ) {
-    const attachments = yield* Effect.forEach(files, ({ content, ...file }) => {
-      const attachment = new StoredAttachment({
-        ...file,
+    const stored = files.map(({ id, filename, mimeType, content }) => ({
+      content,
+      attachment: new StoredAttachment({
+        id,
+        filename,
+        mimeType,
         messageId: message.id,
         size: content.byteLength,
-        key: attachmentKey(inbox.id, message.id, file.id),
-      });
-      return storage.put(attachment, content).pipe(Effect.as(attachment));
-    });
+        key: attachmentKey(inbox.id, message.id, id),
+      }),
+    }));
+    const attachments = stored.map(({ attachment }) => attachment);
     const fields = { ...message, attachments: attachments.toSorted(attachmentOrder) };
-    const threadId = yield* messages.append(inbox, new Mail(fields), attachments, references);
+    const threadId = yield* Effect.forEach(
+      stored,
+      ({ attachment, content }) => storage.put(attachment, content),
+      { discard: true },
+    ).pipe(
+      Effect.andThen(messages.append(inbox, new Mail(fields), attachments, references)),
+      Effect.onError(() => removeUnstored(inbox, message.id, attachments)),
+    );
     return new Mail({ ...fields, threadId });
   });
 });

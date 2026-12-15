@@ -132,8 +132,8 @@ a `Target` (`test/support/deployment.ts`): a way to declare a case, and a
 the domains it receives at and sends from. Each provider has one test file
 that runs every suite against its harness. Rules no tool shows, such as the
 headers a reply carries, have unit tests next to the folder they test
-(`test/ingest/`, `test/outbound/`, `test/models/`, `test/services/`,
-`test/cloudflare/`, `test/aws/`). What no deployment can
+(`test/ingest/`, `test/outbound/`, `test/mailbox/`, `test/models/`,
+`test/services/`, `test/cloudflare/`, `test/aws/`). What no deployment can
 make happen, such as the mail service refusing a message, is tested against
 the MCP server in process (`test/mcp/`), on the in-memory services of
 `test/support/fakes.ts`, which the outbox's tests use too.

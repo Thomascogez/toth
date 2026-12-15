@@ -9,6 +9,7 @@ import {
   MessageSend,
   ThreadList,
 } from "#/mcp/tools";
+import { maxAttachmentBytes } from "#/services/mail-sender";
 import type { Target } from "#test/support/deployment";
 import {
   addressOf,
@@ -294,6 +295,36 @@ export const messageSend = ({ test, connect }: Target) =>
           extension: "exe",
         });
         expect(sent.attachments.map((attachment) => attachment.filename)).toEqual(["setup.txt"]);
+      }),
+    );
+
+    test(
+      "should refuse files that hold more than 18 MiB together, with their size",
+      Effect.gen(function* () {
+        const { client } = yield* connect;
+        const inbox = yield* createInbox(client, "large");
+        const figures = yield* upload(client, inbox, { mimeType: "text/csv", content: "a,b\n" });
+        const video = yield* upload(client, inbox, {
+          mimeType: "video/mp4",
+          content: new Uint8Array(maxAttachmentBytes),
+        });
+
+        const failure = yield* callFailure(client, MessageSend, {
+          inboxId: inbox.id,
+          to: ["alice@example.org"],
+          subject: "Footage",
+          text: "Attached.",
+          attachments: [
+            { uploadId: figures, filename: "figures.csv" },
+            { uploadId: video, filename: "footage.mp4" },
+          ],
+        });
+
+        expect(failure).toMatchObject({
+          _tag: "AttachmentsTooLarge",
+          size: maxAttachmentBytes + 4,
+          limit: maxAttachmentBytes,
+        });
       }),
     );
 

@@ -40,10 +40,15 @@ export const uploadLifetimeDays = 1;
 export const uploadKey = (inboxId: string, uploadId: string) =>
   `${uploadsPrefix}${inboxId}/${uploadId}`;
 
-/** An object's size, in bytes, and the Content-Type it was written with, if any. */
-export interface ObjectInfo {
+/**
+ * An object as one read found it: its size, in bytes, the Content-Type it was
+ * written with, if any, and its bytes.
+ */
+export interface StoredObject {
   readonly size: number;
   readonly mimeType: string | null;
+  /** Null when it holds more bytes than the read took: none were read. */
+  readonly content: Uint8Array | null;
 }
 
 /**
@@ -62,10 +67,12 @@ export class AttachmentStorage extends Context.Service<
      * whose Content-Type header must be `mimeType`.
      */
     uploadUrl(key: string, mimeType: string, expiresIn: number): Effect.Effect<string>;
-    /** The object at `key`; null when there is none. */
-    stat(key: string): Effect.Effect<ObjectInfo | null>;
-    /** The bytes of the object at `key`; null when there is none. */
-    read(key: string): Effect.Effect<Uint8Array | null>;
+    /**
+     * The object at `key`, with its bytes if it holds at most `maxBytes`;
+     * null when there is none. An upload URL takes PUTs until it expires, so
+     * only what one read returns describes the bytes it returns.
+     */
+    read(key: string, maxBytes: number): Effect.Effect<StoredObject | null>;
     /** Deletes the object at `key`, if there is one. */
     remove(key: string): Effect.Effect<void>;
   }

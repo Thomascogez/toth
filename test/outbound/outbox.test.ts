@@ -10,8 +10,8 @@ import { uploadsPrefix } from "#/services/attachment-storage";
 import { MailSendFailed } from "#/services/mail-sender";
 import type { OutgoingMail } from "#/services/mail-sender";
 import { MessageNotFound } from "#/services/message-storage";
-import { fakeServices, inbox } from "#test/support/fakes";
-import type { FakeWorld } from "#test/support/fakes";
+import { fakeServices, holding, inbox } from "#test/support/fakes";
+import type { FakeObject, FakeWorld, Objects } from "#test/support/fakes";
 
 const newMessage: NewMessage = {
   to: ["alice@example.org"],
@@ -77,41 +77,11 @@ const storing = (
 
 const outboxIn = (world: FakeWorld) => Outbox.layer.pipe(Layer.provide(fakeServices(world)));
 
-interface File {
-  readonly mimeType: string;
-  readonly content: Uint8Array;
-  /** Its size, when not its content's: to stand for a file too large to hold. */
-  readonly size?: number;
-}
-
-/** Attachment storage's objects, by key. */
-type Objects = Map<string, File>;
-
-const holding = (objects: Objects): FakeWorld["attachments"] => ({
-  uploadUrl: (key) => Effect.succeed(`https://uploads.test/${encodeURIComponent(key)}`),
-  stat: (key) =>
-    Effect.sync(() => {
-      const file = objects.get(key);
-      return file === undefined
-        ? null
-        : { size: file.size ?? file.content.byteLength, mimeType: file.mimeType };
-    }),
-  read: (key) => Effect.sync(() => objects.get(key)?.content ?? null),
-  put: (attachment, content) =>
-    Effect.sync(() => {
-      objects.set(attachment.key, { mimeType: attachment.mimeType, content });
-    }),
-  remove: (key) =>
-    Effect.sync(() => {
-      objects.delete(key);
-    }),
-});
-
 /**
  * Uploads `file` as an agent does, to the key of a URL the outbox signs:
  * its upload id, and that key.
  */
-const upload = (objects: Objects, file: File) =>
+const upload = (objects: Objects, file: FakeObject) =>
   Effect.gen(function* () {
     const outbox = yield* Outbox;
     const { uploadId, url } = yield* outbox.uploadUrl(inbox.id, file.mimeType, 60);
@@ -409,39 +379,77 @@ describe("outbox", () => {
     }).pipe(Effect.provide(outboxIn({ sender: accepting(sent), attachments: holding(objects) })));
   });
 
-  it.effect("should send nothing when the files hold more than 18 MiB together", () => {
+  it.effect(
+    "should send nothing when the files hold more than 18 MiB together, reading no more",
+    () => {
+      const sent: Array<OutgoingMail> = [];
+      const objects: Objects = new Map();
+      const loaded: Array<number> = [];
+      return Effect.gen(function* () {
+        const outbox = yield* Outbox;
+        const first = yield* upload(objects, {
+          mimeType: "video/mp4",
+          content: pdf,
+          size: 10 * 1024 * 1024,
+        });
+        const second = yield* upload(objects, {
+          mimeType: "video/mp4",
+          content: pdf,
+          size: 8 * 1024 * 1024 + 1,
+        });
+
+        const failure = yield* outbox
+          .send(inbox.id, {
+            ...newMessage,
+            attachments: [
+              { uploadId: first.uploadId, filename: "first.mp4" },
+              { uploadId: second.uploadId, filename: "second.mp4" },
+            ],
+          })
+          .pipe(Effect.flip);
+
+        expect(failure).toMatchObject({
+          _tag: "AttachmentsTooLarge",
+          size: 18 * 1024 * 1024 + 1,
+          limit: 18 * 1024 * 1024,
+        });
+        expect(sent).toEqual([]);
+        expect(loaded.reduce((total, size) => total + size, 0)).toBeLessThanOrEqual(
+          18 * 1024 * 1024,
+        );
+      }).pipe(
+        Effect.provide(
+          outboxIn({ sender: accepting(sent), attachments: holding(objects, loaded) }),
+        ),
+      );
+    },
+  );
+
+  // An upload URL takes PUTs until it expires, so a file can change as it is sent.
+  it.effect("should send a file uploaded again as it is sent as the outbox checked it", () => {
     const sent: Array<OutgoingMail> = [];
     const objects: Objects = new Map();
     return Effect.gen(function* () {
       const outbox = yield* Outbox;
-      const first = yield* upload(objects, {
-        mimeType: "video/mp4",
+      const report = yield* upload(objects, {
+        mimeType: "application/pdf",
         content: pdf,
-        size: 10 * 1024 * 1024,
-      });
-      const second = yield* upload(objects, {
-        mimeType: "video/mp4",
-        content: pdf,
-        size: 8 * 1024 * 1024 + 1,
+        next: { mimeType: "application/pdf", content: new Uint8Array(18 * 1024 * 1024 + 1) },
       });
 
-      const failure = yield* outbox
-        .send(inbox.id, {
-          ...newMessage,
-          attachments: [
-            { uploadId: first.uploadId, filename: "first.mp4" },
-            { uploadId: second.uploadId, filename: "second.mp4" },
-          ],
-        })
-        .pipe(Effect.flip);
-
-      expect(failure).toMatchObject({
-        _tag: "AttachmentsTooLarge",
-        size: 18 * 1024 * 1024 + 1,
-        limit: 18 * 1024 * 1024,
+      yield* outbox.send(inbox.id, {
+        ...newMessage,
+        attachments: [{ uploadId: report.uploadId, filename: "report.pdf" }],
       });
-      expect(sent).toEqual([]);
-    }).pipe(Effect.provide(outboxIn({ sender: accepting(sent), attachments: holding(objects) })));
+
+      expect(
+        sent.flatMap(({ attachments }) => attachments.map(({ content }) => content.byteLength)),
+      ).toEqual([pdf.byteLength]);
+    }).pipe(
+      Effect.provide(
+        outboxIn({ sender: accepting(sent), messages: storing([]), attachments: holding(objects) }),
+      ),
+    );
   });
 
   it.effect("should send nothing under a file name whose extension mail services refuse", () => {

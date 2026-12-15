@@ -34,25 +34,25 @@ export const AttachmentStorageR2 = Layer.effect(
         ),
       uploadUrl: (key, mimeType, expiresIn) =>
         run(presignPut({ key, contentType: mimeType, expiresIn })),
-      stat: (key) =>
-        run(bucket.head(key)).pipe(
-          Effect.map((object) =>
-            object === null
-              ? null
-              : { size: object.size, mimeType: object.httpMetadata?.contentType ?? null },
-          ),
-        ),
-      read: (key) =>
+      read: (key, maxBytes) =>
         run(
-          bucket
-            .get(key)
-            .pipe(
-              Effect.flatMap((object) =>
-                object === null
-                  ? Effect.succeed(null)
-                  : object.arrayBuffer().pipe(Effect.map((buffer) => new Uint8Array(buffer))),
-              ),
-            ),
+          Effect.gen(function* () {
+            const object = yield* bucket.get(key);
+            if (object === null) {
+              return null;
+            }
+            const { size } = object;
+            const mimeType = object.httpMetadata?.contentType ?? null;
+            if (size > maxBytes) {
+              // An unread body holds its stream open until the request ends.
+              yield* Effect.tryPromise(() => object.readable?.cancel() ?? Promise.resolve()).pipe(
+                Effect.ignore,
+              );
+              return { size, mimeType, content: null };
+            }
+            const buffer = yield* object.arrayBuffer();
+            return { size, mimeType, content: new Uint8Array(buffer) };
+          }),
         ),
       remove: (key) => run(bucket.delete(key)),
     });
